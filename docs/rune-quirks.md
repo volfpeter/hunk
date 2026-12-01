@@ -49,6 +49,7 @@ Check with a long string without spaces, in a narrow window.
 - Opening a fold only shows lines: hunks don't grow, so anything that looks for a line in the hunks misses the revealed ones.
 - `scroll_to_line` on a folded line opens its fold but lands short, leaving the line under the sticky file header. Once the fold is open, it lands right.
 - A hunk that doesn't start at line 1 gets a gap row above it counting the lines before, even in a diff without the file's text, where it can't open. A snippet of a file shows one.
+- Swapping a file's diff for one with other changes keeps the top row by its old-side line, so the reader drifts by the lines added and removed above. The overlay's changes toggle does this.
 - Rows are keyed by file position and line number, and scrolling holds on to a key. So files changing position move the reader to another file, and nothing public says which row is on top. The best we can do is put them back at the start of their file, with `visible_file` and `scroll_to_file`. Peter doesn't want a Rune issue for this while trying the library.
 
 ## Components

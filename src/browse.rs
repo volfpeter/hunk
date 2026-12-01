@@ -1,5 +1,5 @@
 //! Browsing the working tree: the files on offer, the ones opened lately, and any one of them
-//! whole, with its changes.
+//! whole, with its changes or without.
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -47,6 +47,8 @@ pub struct Browser {
     pub open: bool,
     /// Whether the overlay shows the file tree.
     pub tree_open: bool,
+    /// Whether the file shows its changes, or only its text.
+    pub changes: bool,
     /// The files on offer as folders, each marked when it has changes.
     pub tree: TreeModel<FileNode<bool>>,
     /// The files shown, oldest first.
@@ -77,12 +79,13 @@ pub struct Browser {
 }
 
 impl Browser {
-    pub fn new(recent: RecentFiles, tree_open: bool) -> Browser {
+    pub fn new(recent: RecentFiles, tree_open: bool, changes: bool) -> Browser {
         let mut diff = DiffState::default();
         diff.set_mode(DiffMode::Unified);
         Browser {
             open: false,
             tree_open,
+            changes,
             tree: TreeModel::new().key(FILE_TREE),
             visits: Vec::new(),
             at: 0,
@@ -168,8 +171,8 @@ impl Browser {
     /// Reads the file shown again.
     pub fn reload(&mut self, repo: &Repo) {
         if let Some(path) = self.path().map(str::to_owned) {
-            self.file_load.request((repo.clone(), path), |(repo, path)| {
-                let patch = whole_file(&repo, &path);
+            self.file_load.request((repo.clone(), path, self.changes), |(repo, path, changes)| {
+                let patch = whole_file(&repo, &path, changes);
                 (path, patch)
             });
         }
@@ -290,12 +293,14 @@ pub fn files(root: &Path) -> Vec<String> {
     files
 }
 
-/// The worktree's file `path` whole, as a patch against `HEAD` with every line in its one hunk:
-/// its changes when it has any, staged or not, else every line unchanged.
-pub fn whole_file(repo: &Repo, path: &str) -> Result<String> {
-    let changes = file_changes(repo, path)?;
-    if !changes.is_empty() {
-        return Ok(changes);
+/// The worktree's file `path` whole, as a patch with every line in its one hunk: with `changes`,
+/// those against `HEAD` when it has any, staged or not, else every line unchanged.
+pub fn whole_file(repo: &Repo, path: &str, changes: bool) -> Result<String> {
+    if changes {
+        let changes = file_changes(repo, path)?;
+        if !changes.is_empty() {
+            return Ok(changes);
+        }
     }
     let text = repo.worktree_file(path).ok_or_else(|| GitError::new(format!("{path} can't be read.")))?;
     Ok(unchanged(path, &text))
@@ -404,11 +409,14 @@ mod tests {
         fixture.git(&["add", "a.txt"]);
         fixture.write("a.txt", "ONE\ntwo\nthree\nFOUR\n");
 
-        let lines = kinds(&whole_file(&fixture.repo, "a.txt").unwrap());
+        let lines = kinds(&whole_file(&fixture.repo, "a.txt", true).unwrap());
 
         let changed: Vec<&str> = lines.iter().filter(|(kind, _)| *kind != LineKind::Context).map(|(_, text)| text.as_str()).collect();
         assert_eq!(changed, ["one", "ONE", "four", "FOUR"]);
         assert_eq!(lines.len(), 6);
+
+        let text = kinds(&whole_file(&fixture.repo, "a.txt", false).unwrap());
+        assert_eq!(text, ["ONE", "two", "three", "FOUR"].map(|line| (LineKind::Context, line.to_owned())));
     }
 
     #[test]
@@ -417,15 +425,15 @@ mod tests {
         fixture.commit("a.txt", "one\ntwo", "first");
         fixture.write("new.txt", "fresh\n");
 
-        let unchanged = kinds(&whole_file(&fixture.repo, "a.txt").unwrap());
+        let unchanged = kinds(&whole_file(&fixture.repo, "a.txt", true).unwrap());
         assert_eq!(unchanged, [(LineKind::Context, "one".to_owned()), (LineKind::Context, "two".to_owned())]);
-        assert_eq!(kinds(&whole_file(&fixture.repo, "new.txt").unwrap()), [(LineKind::Added, "fresh".to_owned())]);
+        assert_eq!(kinds(&whole_file(&fixture.repo, "new.txt", true).unwrap()), [(LineKind::Added, "fresh".to_owned())]);
     }
 
     #[test]
     fn going_back_and_forward_walks_the_visits_and_a_new_one_drops_those_ahead() {
         let fixture = Fixture::new();
-        let mut browser = Browser::new(RecentFiles::default(), true);
+        let mut browser = Browser::new(RecentFiles::default(), true, true);
         for path in ["a", "b", "c"] {
             browser.show(&fixture.repo, path.to_owned(), None);
         }
@@ -444,7 +452,7 @@ mod tests {
     #[test]
     fn the_file_tree_opens_on_the_file_shown_and_keeps_what_was_opened_since() {
         let fixture = Fixture::new();
-        let mut browser = Browser::new(RecentFiles::default(), true);
+        let mut browser = Browser::new(RecentFiles::default(), true, true);
         browser.show(&fixture.repo, "src/app.rs".to_owned(), None);
         browser.files = Some(["docs/a.md", "src/app.rs", "src/view.rs"].map(str::to_owned).to_vec());
         let tx = &mut Tx::default();

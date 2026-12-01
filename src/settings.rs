@@ -27,6 +27,8 @@ struct StoreFile {
     kind: Kind,
     #[serde(default = "shown")]
     file_tree: bool,
+    #[serde(default)]
+    file_changes: bool,
 }
 
 fn shown() -> bool {
@@ -45,11 +47,13 @@ pub struct Settings {
     kind: Kind,
     /// Whether the file overlay shows the worktree's files beside the file.
     file_tree: bool,
+    /// Whether the file overlay shows the file's changes, or only its text.
+    file_changes: bool,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { file: None, layout: DiffMode::Split, kind: Kind::default(), file_tree: true }
+        Settings { file: None, layout: DiffMode::Split, kind: Kind::default(), file_tree: true, file_changes: false }
     }
 }
 
@@ -59,7 +63,7 @@ impl Settings {
         let file = kept::path(FILE_NAME);
         let stored = file.as_deref().and_then(kept::read::<StoreFile>).filter(|stored| stored.version == VERSION);
         let Some(stored) = stored else { return Settings { file, ..Settings::default() } };
-        Settings { file, layout: stored.layout, kind: stored.kind, file_tree: stored.file_tree }
+        Settings { file, layout: stored.layout, kind: stored.kind, file_tree: stored.file_tree, file_changes: stored.file_changes }
     }
 
     pub fn layout(&self) -> DiffMode {
@@ -93,9 +97,20 @@ impl Settings {
         }
     }
 
+    pub fn file_changes(&self) -> bool {
+        self.file_changes
+    }
+
+    pub fn set_file_changes(&mut self, shown: bool) {
+        if shown != self.file_changes {
+            self.file_changes = shown;
+            self.save();
+        }
+    }
+
     fn save(&self) {
         if let Some(file) = self.file.clone() {
-            kept::save(file, StoreFile { version: VERSION, layout: self.layout, kind: self.kind, file_tree: self.file_tree });
+            kept::save(file, StoreFile { version: VERSION, layout: self.layout, kind: self.kind, file_tree: self.file_tree, file_changes: self.file_changes });
         }
     }
 }

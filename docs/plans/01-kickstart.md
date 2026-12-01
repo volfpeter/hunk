@@ -385,6 +385,8 @@ Built: the overlay is `DiffView` over a patch of the whole file, made by `git di
 
 The file tree is Rune's `Tree` over the picker's walk, every file, built on the UI thread when the walk lands and when the overview does, for the changed marks. The walk runs again when the overlay opens and with each refresh while the tree shows. Refilling keeps the open folders and the selection; the file opened is revealed in it. Folders don't say they hold changed files.
 
+Without its changes, the file is the patch an unchanged file gets, made from the working tree's text, so everything else about the overlay works the same. Peter's calls: the file as it is now is the default, and the toggle gets no key, as no app has a common one. The palette can't run over the overlay, so its command opens the overlay, as Browse files does.
+
 Tasks:
 
 - [x] Spike the code view in `research/` (it settled on rows of our own, then Peter chose the diff)
@@ -395,6 +397,7 @@ Tasks:
 - [x] Open the diff's file in the overlay, at the selected lines in Changes and Staging
 - [x] Go back and forward through the places visited
 - [x] A file tree beside the file, shown or hidden with Ctrl+E, which also opens the overlay on it
+- [x] Show the file with its changes, or without, from a toggle beside the tree's and the palette; without is the default, and the choice holds across restarts
 
 ### DONE - Step 7: Row menus
 

@@ -57,7 +57,7 @@ Everything the app does, to try at your own pace. A tick means Peter tried it an
 ## Files
 
 - [ ] Ctrl+P, or File: Open a file in the palette, opens any working-tree file whole in an overlay over the review
-- [ ] Its staged and unstaged changes show in it, together; an unchanged file is just its code, a new one all added
+- [ ] It shows the file as it is now; with changes shown, its staged and unstaged changes show in it, together, an unchanged file is just its code, a new one all added
 - [ ] Always unified, whatever the review's layout
 - [ ] Type to find a file, letters in order but not together (`apprs` finds `src/app.rs`)
 - [ ] With nothing typed: the last files opened first, then the changed ones, marked with a dot, then the rest
@@ -76,6 +76,7 @@ Everything the app does, to try at your own pace. A tick means Peter tried it an
 - [ ] The tree lists every file on offer, folders first, changed files marked with a dot; a click, or moving to it with the arrow keys, opens one
 - [ ] The file opened is revealed in the tree, its folders opened
 - [ ] Ctrl+E in the overlay, or the panel icon in its header, shows or hides the tree; the choice holds across restarts
+- [ ] The ± icon in the overlay's header, or File: Show / Hide changes in files in the palette, shows or hides the file's changes; the palette opens the overlay; the choice holds across restarts
 - [ ] Ctrl+F in the overlay, or the magnifier in its header, finds in the whole file; the field floats over its toolbar, and Escape closes it, not the overlay
 
 ## Comments

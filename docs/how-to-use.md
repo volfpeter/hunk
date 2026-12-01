@@ -46,13 +46,15 @@ Everything updates by itself when the repository changes, so you can read while 
 
 ## Read any file
 
-**Ctrl+P**, or **File: Open a file** in the [command palette](#commands), opens a file of the working tree over the review, whole. Its changes since the last commit show in it, staged or not, so a file you haven't touched is just its code. Type to find a file: the letters only need to come in order, so `apprs` finds `src/app.rs`. With nothing typed, the files you opened last come first, then the changed ones, marked with a dot. **Ctrl+P** again picks another file without leaving.
+**Ctrl+P**, or **File: Open a file** in the [command palette](#commands), opens a file of the working tree over the review, whole, as it is now. Type to find a file: the letters only need to come in order, so `apprs` finds `src/app.rs`. With nothing typed, the files you opened last come first, then the changed ones, marked with a dot. **Ctrl+P** again picks another file without leaving.
 
 The full-screen button at the end of a file's header in the diff, or **File: Open app.rs** in the palette for the file at the top, opens that file. In Changes and Staging it opens at the lines you selected.
 
 It shows what is on disk now, whatever the review compares, and updates when the file changes. **Escape** closes it, and the review is as you left it. Opening it again brings back the same file, where you were.
 
 To look around instead, **Ctrl+E**, or **File: Browse files**, opens the overlay on a tree of the files, the changed ones marked with a dot. Click a file to open it, or move to it with the arrow keys. The file you open shows selected in the tree. **Ctrl+E** in the overlay, or the panel icon in its header, shows or hides the tree, and it stays that way next time.
+
+The **±** icon at the top of the overlay, or **File: Show changes in files** in the palette, shows the file's changes since the last commit, staged or not, and hides them again. It stays that way next time.
 
 **Ctrl+F**, or the magnifier at the top of the overlay, finds in the whole file, as in the diff, with the field floating over the overlay's toolbar. **Escape** closes the field first, then the overlay.
 

@@ -185,6 +185,13 @@ static FILE_TREE_ICON: Icon = Icon {
     body: r#"<rect x="2" y="2.75" width="12" height="10.5" rx="1.5" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M6.25 2.75V13.25" stroke="currentColor" stroke-width="1.5"/>"#,
 };
 
+/// A file's changes: a plus over a minus.
+static CHANGES_ICON: Icon = Icon {
+    name: "hunk-changes",
+    view: 16.0,
+    body: r#"<path d="M8 2.5V8.5M5 5.5H11M5 12H11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/>"#,
+};
+
 /// Where a comment card sits, which decides what it repeats of its surroundings.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CardPlace {
@@ -276,7 +283,7 @@ fn bar(s: &State, k: &Kit) -> El {
         0 => "Comments".to_owned(),
         n => format!("Comments, {n} open"),
     };
-    let comments = BarButton::new(&COMMENTS_ICON, comments_help).count((open > 0).then(|| open.to_string())).expanded(s.showing_comments);
+    let comments = BarButton::new(&COMMENTS_ICON, comments_help).count((open > 0).then(|| open.to_string())).pressed(s.showing_comments);
     // The key only opens the page.
     let comments = if s.showing_comments { comments } else { comments.shortcut(COMMENTS) };
     let comments = comments.build(k, |s, _| s.toggle_comments());
@@ -302,8 +309,8 @@ fn bar(s: &State, k: &Kit) -> El {
     let pull = pull.build(k, |s, _| s.run(Action::Pull));
     let push = BarButton::new(&PUSH_ICON, moving("Push", ahead, "send")).count(counted(ahead)).shortcut(PUSH).disabled(!s.can_push());
     let push = push.build(k, |s, _| s.run(Action::Push));
-    let find = BarButton::new(&rune_kit::glyphs::SEARCH, "Find".to_owned()).shortcut(FIND).expanded(s.finding).build(k, |s, _| s.toggle_find());
-    let keys = BarButton::new(&KEYS_ICON, "Keyboard shortcuts".to_owned()).shortcut(KEYS).muted(true).expanded(s.showing_keys).build(k, |s, _| s.open_keys());
+    let find = BarButton::new(&rune_kit::glyphs::SEARCH, "Find".to_owned()).shortcut(FIND).pressed(s.finding).build(k, |s, _| s.toggle_find());
+    let keys = BarButton::new(&KEYS_ICON, "Keyboard shortcuts".to_owned()).shortcut(KEYS).muted(true).build(k, |s, _| s.open_keys());
 
     let repository = head_button(s.repo_name(), "Open another repository", "Ctrl+O").disabled(!s.can_open()).on_press(State::open_opener);
     let branch = head_button(s.overview.head.clone(), "Switch branch", "Ctrl+B").variant(ButtonVariant::GhostMuted).on_press(State::open_switcher);
@@ -338,13 +345,13 @@ struct BarButton {
     count: Option<String>,
     shortcut: Option<&'static str>,
     muted: bool,
-    expanded: Option<bool>,
+    pressed: Option<bool>,
     disabled: bool,
 }
 
 impl BarButton {
     fn new(glyph: &'static Icon, help: String) -> BarButton {
-        BarButton { glyph, help, count: None, shortcut: None, muted: false, expanded: None, disabled: false }
+        BarButton { glyph, help, count: None, shortcut: None, muted: false, pressed: None, disabled: false }
     }
 
     fn count(self, count: Option<String>) -> BarButton {
@@ -359,8 +366,8 @@ impl BarButton {
         BarButton { muted, ..self }
     }
 
-    fn expanded(self, expanded: bool) -> BarButton {
-        BarButton { expanded: Some(expanded), ..self }
+    fn pressed(self, pressed: bool) -> BarButton {
+        BarButton { pressed: Some(pressed), ..self }
     }
 
     fn disabled(self, disabled: bool) -> BarButton {
@@ -371,8 +378,8 @@ impl BarButton {
         let Some(count) = self.count else {
             let variant = if self.muted { IconButtonVariant::GhostMuted } else { IconButtonVariant::Ghost };
             let button = IconButton::new(self.glyph).variant(variant).label(self.help.clone()).help(self.help).disabled(self.disabled);
-            let button = match self.expanded {
-                Some(expanded) => button.expanded(expanded),
+            let button = match self.pressed {
+                Some(pressed) => button.pressed(pressed),
                 None => button,
             };
             let button = match self.shortcut {
@@ -383,8 +390,8 @@ impl BarButton {
         };
         let variant = if self.muted { ButtonVariant::GhostMuted } else { ButtonVariant::Ghost };
         let button = Button::new(self.help.clone()).icon(self.glyph).variant(variant).help(self.help).disabled(self.disabled);
-        let button = match self.expanded {
-            Some(expanded) => button.expanded(expanded),
+        let button = match self.pressed {
+            Some(pressed) => button.pressed(pressed),
             None => button,
         };
         let button = match self.shortcut {
@@ -1595,7 +1602,8 @@ fn file_sidebar(s: &State, k: &Kit) -> Option<El> {
     Some(sidebar.child(content))
 }
 
-/// The file overlay's toolbar: the file tree's toggle, back and forward, then another file and close.
+/// The file overlay's toolbar: the file tree's and changes' toggles, back and forward, then
+/// another file and close.
 fn browse_bar(s: &State, k: &Kit) -> El {
     let visit = |glyph: &'static Icon, help: &str, forward: bool| {
         action_icon(glyph, help.to_owned(), !s.browser.can_go(forward)).on_press(move |s: &mut State| s.browse_visit(forward)).build(k)
@@ -1603,11 +1611,15 @@ fn browse_bar(s: &State, k: &Kit) -> El {
     let pick = Button::new("Open a file").variant(ButtonVariant::GhostMuted).control_size(ControlSize::Small).shortcut(FILE_PICKER).on_press(State::open_file_picker);
     let close = action_icon(&rune_kit::glyphs::CLOSE, "Close (Escape)".to_owned(), false).on_press(State::close_browser).build(k);
     let shown = s.browser.tree_open;
-    let files = action_icon(&FILE_TREE_ICON, format!("{} files ({BROWSE_FILES})", if shown { "Hide" } else { "Show" }), false).expanded(shown);
+    let files = action_icon(&FILE_TREE_ICON, format!("{} files ({BROWSE_FILES})", if shown { "Hide" } else { "Show" }), false).label("Files").pressed(shown);
     let files = files.on_press_tx(move |s: &mut State, tx: &mut Tx| s.set_file_tree(!shown, tx)).build(k);
+    let changed = s.browser.changes;
+    let changes = action_icon(&CHANGES_ICON, format!("{} changes", if changed { "Hide" } else { "Show" }), false).label("Changes").pressed(changed);
+    let changes = changes.on_press(move |s: &mut State| s.set_file_changes(!changed)).build(k);
     let bar = status_line()
         .gap(4.0)
         .child(files)
+        .child(changes)
         .child(visit(&BACK_ICON, "Back (Alt+←)", false))
         .child(visit(&FORWARD_ICON, "Forward (Alt+→)", true))
         .child(row().grow(1.0))
@@ -1619,7 +1631,7 @@ fn browse_bar(s: &State, k: &Kit) -> El {
 
 /// Shows or hides the find card.
 fn find_button(s: &State, k: &Kit) -> El {
-    action_icon(&rune_kit::glyphs::SEARCH, format!("Find ({FIND})"), false).expanded(s.finding).on_press(State::toggle_find).build(k)
+    action_icon(&rune_kit::glyphs::SEARCH, format!("Find ({FIND})"), false).pressed(s.finding).on_press(State::toggle_find).build(k)
 }
 
 /// The find card, floating in the middle of the window's bar, or of the file overlay's toolbar

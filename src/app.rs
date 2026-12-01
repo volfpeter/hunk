@@ -363,9 +363,9 @@ pub struct State {
 impl State {
     /// A window on what `opened` found, if anything.
     pub fn new(opened: Option<Opened>, shell: Shell) -> State {
-        let (layout, kind, file_tree) = {
+        let (layout, kind, file_tree, file_changes) = {
             let settings = &shell.shared.borrow().settings;
-            (settings.layout(), settings.kind(), settings.file_tree())
+            (settings.layout(), settings.kind(), settings.file_tree(), settings.file_changes())
         };
         let (mut diff, mut comment_sheet) = (DiffState::default(), DiffState::default());
         diff.set_mode(layout);
@@ -435,7 +435,7 @@ impl State {
             pull_diff_load: Latest::default(),
             review_load: Latest::default(),
             watch: None,
-            browser: Browser::new(recent_files, file_tree),
+            browser: Browser::new(recent_files, file_tree, file_changes),
             shell,
         };
         state.rebuild_sheet();
@@ -1742,6 +1742,20 @@ impl State {
         }
     }
 
+    /// Shows the overlay's file with its changes or as only its text, keeping the choice in the
+    /// settings.
+    pub fn set_file_changes(&mut self, shown: bool) {
+        self.browser.changes = shown;
+        // The old side's numbers are HEAD's with changes and the worktree's without.
+        if self.browser.diff.selection().is_some_and(|lines| lines.start.side == Side::Old || lines.end.side == Side::Old) {
+            self.browser.diff.set_selection(None);
+        }
+        self.shell.shared.borrow_mut().settings.set_file_changes(shown);
+        if let Some(repo) = self.repo.as_ref().filter(|_| self.browser.open) {
+            self.browser.reload(repo);
+        }
+    }
+
     /// Reads the files of the overlay's tree again and brings the file on screen into view in
     /// it, when it shows.
     fn show_file_tree(&mut self, tx: &mut Tx) {
@@ -1983,6 +1997,12 @@ impl State {
 
         offer(true, Command::new("File", "Open a file", |s, _| s.open_file_picker()).shortcut(FILE_PICKER));
         offer(true, Command::new("File", "Browse files", State::browse_files).shortcut(BROWSE_FILES));
+        let changes = self.browser.changes;
+        let label = if changes { "Hide changes in files" } else { "Show changes in files" };
+        offer(self.repo.is_some(), Command::new("File", label, move |s, tx| {
+            s.set_file_changes(!changes);
+            s.show_browser(tx);
+        }));
         if !self.showing_comments {
             let name = self.diff.files().get(file).and_then(|diff| diff.path().rsplit('/').next()).unwrap_or_default();
             offer(self.worktree_path(file).is_some(), Command::new("File", format!("Open {name}"), |s, tx| s.browse_diff_file(s.diff.visible_file(), tx)));
