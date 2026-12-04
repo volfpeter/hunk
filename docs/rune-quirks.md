@@ -52,6 +52,12 @@ Check with a long string without spaces, in a narrow window.
 - Swapping a file's diff for one with other changes keeps the top row by its old-side line, so the reader drifts by the lines added and removed above. The overlay's changes toggle does this.
 - Rows are keyed by file position and line number, and scrolling holds on to a key. So files changing position move the reader to another file, and nothing public says which row is on top. The best we can do is put them back at the start of their file, with `visible_file` and `scroll_to_file`. Peter doesn't want a Rune issue for this while trying the library.
 
+## Window
+
+- The default `Chrome` puts the content under a transparent macOS titlebar, traffic lights included, and nothing keeps the view clear of them. Pad by `Cx::chrome_insets`, and keep anything filling the window, like an overlay, below them.
+- With `drag_regions` on, only `.window_drag()` elements move the window. Buttons inside one still take their presses.
+- Headless `--chrome` draws the traffic lights and reports elements under them.
+
 ## Components
 
 - `SegmentedControl` makes every segment as wide as the widest, so one long label costs six times over.

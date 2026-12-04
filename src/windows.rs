@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use rune::{App, AppHandle, AppSpec, WindowSpec};
+use rune::{App, AppHandle, AppSpec, Chrome, WindowSpec};
 
 use crate::app::{Shell, State};
 use crate::open::Opened;
@@ -77,7 +77,9 @@ fn build(opened: Option<Opened>, shared: &Rc<RefCell<Shared>>) -> (u64, App<Stat
     let root = opened.as_ref().and_then(Opened::root).map(Path::to_owned);
     let id = shared.borrow().next;
     let shell = Shell::new(shared.clone(), id);
-    let app = App::new(spec).init(move || State::new(opened, shell)).on_focus(State::on_focus).on_close(State::on_close);
+    // Only the bar drags the window. Content under the transparent titlebar keeps its presses.
+    let chrome = Chrome { full_size_content: true, traffic_lights: Some(view::TRAFFIC_LIGHTS), drag_regions: true };
+    let app = App::new(spec).chrome(chrome).init(move || State::new(opened, shell)).on_focus(State::on_focus).on_close(State::on_close);
     let handle = app.handle();
     handle.update(|state, tx| tx.set_title(state.title()));
     let mut shared = shared.borrow_mut();

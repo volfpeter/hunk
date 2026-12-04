@@ -1,6 +1,6 @@
 //! The window: a bar to pick what to review, the lists behind that choice, and the diff.
 
-use rune::{Color, Cx, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Chrome, ChromeInsets, Color, Cx, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text};
 use rune::{Key, KeyEvent, Mods};
 use rune_kit::diff::{Annotation, DiffMode, DiffView, FoldRow};
 use rune_kit::{Badge, Button, ButtonVariant, Checkbox, ControlSize, Dialog, FileNode, IconButton, IconButtonVariant, Kit, Menu, MenuItem, RadioGroup, RadioItem, SegmentedControl, Spinner, TextArea, TextInput, Toast, ToastRegion, Tree, TreeItem, TreeModel, TreeStyle, root};
@@ -20,6 +20,9 @@ use crate::switcher::BranchChoice;
 /// How many times faster than Rune's defaults every animation runs.
 const ANIMATION_SPEED: f32 = 4.0;
 const BAR_HEIGHT: f32 = 48.0;
+const BAR_PADDING: f32 = 16.0;
+/// The macOS window buttons, centred in the bar and as far in as its first control.
+pub const TRAFFIC_LIGHTS: (f32, f32) = (BAR_PADDING, (BAR_HEIGHT - Chrome::TRAFFIC_LIGHT) / 2.0);
 /// The page showing between the sheets, and around them.
 const SHEET_GAP: f32 = 8.0;
 const PANEL_HEIGHT: f32 = 200.0;
@@ -223,12 +226,13 @@ fn one_line(line: String) -> El {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.time_scale(ANIMATION_SPEED);
     let k = Kit::neutral(cx.system_dark());
+    let insets = cx.chrome_insets();
     let mut overlays = Vec::new();
     // Under everything, as it fills the window.
-    browse_overlay(s, &k, &mut overlays);
+    browse_overlay(s, &k, insets, &mut overlays);
     // In the overlay, the card is part of it, as its panel is modal.
     overlays.extend(find_card(s, &k).filter(|_| !s.browser.open));
-    file_picker(s, &k, &mut overlays);
+    file_picker(s, &k, insets, &mut overlays);
     // Under the confirm for removing a remote.
     remotes_dialog(s, &k, &mut overlays);
     // Under the confirm for aborting.
@@ -247,11 +251,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     keys_dialog(s, &k, &mut overlays);
     outcome_toast(s, &k, &mut overlays);
     if !s.has_repository() {
-        return root(col().fill(k.c.page).padding(SHEET_GAP).child(welcome(s, &k)), overlays);
+        // A strip to drag the window by, clear of its buttons.
+        let strip = (controls_height(insets) > 0.0).then(|| row().key("drag").w_full().h(BAR_HEIGHT - SHEET_GAP).window_drag());
+        return root(col().fill(k.c.page).padding(SHEET_GAP).pt(SHEET_GAP + insets.top).children(strip).child(welcome(s, &k)), overlays);
     }
     let sheets = col().w_full().grow(1.0).min_h(0.0).px(SHEET_GAP).pb(SHEET_GAP).gap(SHEET_GAP);
     let sheets = if s.showing_comments { sheets.child(comment_groups(s, &k)).child(comments_page(s, &k)) } else { sheets.child(panel(s, &k)).child(main(s, &k)) };
-    root(col().fill(k.c.page).child(bar(s, &k)).child(sheets), overlays)
+    root(col().fill(k.c.page).pt(insets.top).child(bar(s, &k, insets)).child(sheets), overlays)
 }
 
 /// The way to a repository, without one on screen, and the way to make the folder opened one.
@@ -268,12 +274,18 @@ fn welcome(s: &State, k: &Kit) -> El {
     sheet(k, col().key("welcome").w_full().grow(1.0).center().padding(32.0).child(content))
 }
 
+/// How far down the window's own buttons reach where they sit over the content, as the macOS
+/// traffic lights do: the bar's height, or nothing.
+fn controls_height(insets: ChromeInsets) -> f32 {
+    if insets.leading > 0.0 || insets.trailing > 0.0 { BAR_HEIGHT } else { 0.0 }
+}
+
 /// `content` on a sheet of its own, apart from the page and the other sheets.
 fn sheet(k: &Kit, content: El) -> El {
     content.fill(k.c.bg_base).border(1.0, k.c.border_base).radius(k.radius.lg).clip_rounded(k.radius.lg)
 }
 
-fn bar(s: &State, k: &Kit) -> El {
+fn bar(s: &State, k: &Kit, insets: ChromeInsets) -> El {
     let selected = Kind::ALL.iter().position(|kind| *kind == s.kind).filter(|_| !s.showing_comments);
     let kinds = SegmentedControl::new(&Kind::ALL.map(Kind::label), selected).fit().on_pick(|s: &mut State, i, _: &mut Tx| s.select_kind(Kind::ALL[i]));
 
@@ -319,7 +331,9 @@ fn bar(s: &State, k: &Kit) -> El {
         .key("bar")
         .w_full()
         .h(BAR_HEIGHT)
-        .px(16.0)
+        .pl(BAR_PADDING + insets.leading)
+        .pr(BAR_PADDING + insets.trailing)
+        .window_drag()
         .gap(12.0)
         .items_center()
         .child(repository.build(k).key("repository").max_w(HEAD_MAX_WIDTH).min_w(0.0))
@@ -1535,7 +1549,7 @@ fn remotes_dialog(s: &State, k: &Kit, overlays: &mut Vec<El>) {
 }
 
 /// The file overlay: one worktree file whole, over the review.
-fn browse_overlay(s: &State, k: &Kit, overlays: &mut Vec<El>) {
+fn browse_overlay(s: &State, k: &Kit, insets: ChromeInsets, overlays: &mut Vec<El>) {
     let browser = &s.browser;
     if !browser.open {
         return;
@@ -1568,7 +1582,12 @@ fn browse_overlay(s: &State, k: &Kit, overlays: &mut Vec<El>) {
         .child(row().w_full().grow(1.0).min_h(0.0).children(file_sidebar(s, k)).child(col().grow(1.0).min_w(0.0).h_full().min_h(0.0).child(content)))
         .children(find_card(s, k))
         .modal(true, State::close_browser);
-    overlays.push(el().key("browse-layer").absolute(0.0, 0.0).w_full().h_full().padding(BROWSE_MARGIN).child(panel));
+    overlays.push(el().key("browse-layer").absolute(0.0, 0.0).w_full().h_full().padding(BROWSE_MARGIN).pt(browse_top(insets)).child(panel));
+}
+
+/// Where the file overlay starts, below the window's buttons.
+fn browse_top(insets: ChromeInsets) -> f32 {
+    BROWSE_MARGIN.max(controls_height(insets)) + insets.top
 }
 
 /// Dims what lies under an overlay.
@@ -1703,7 +1722,7 @@ fn remember_scroll(s: &State) {
 
 /// Every file of the working tree on offer, the recent and changed ones first, in a card at
 /// the top of the file overlay, over its toolbar.
-fn file_picker(s: &State, k: &Kit, overlays: &mut Vec<El>) {
+fn file_picker(s: &State, k: &Kit, insets: ChromeInsets, overlays: &mut Vec<El>) {
     let Some(active) = s.browser.picker else { return };
     let field = TextInput::new(&s.browser.picker_text)
         .width(None)
@@ -1755,7 +1774,7 @@ fn file_picker(s: &State, k: &Kit, overlays: &mut Vec<El>) {
     if !s.browser.open {
         overlays.push(scrim("file-picker-scrim", k));
     }
-    overlays.push(el().key("file-picker-layer").absolute(0.0, 0.0).w_full().h_full().padding(BROWSE_MARGIN).pt(BROWSE_MARGIN + FILE_PICKER_TOP).center().items_start().child(card));
+    overlays.push(el().key("file-picker-layer").absolute(0.0, 0.0).w_full().h_full().padding(BROWSE_MARGIN).pt(browse_top(insets) + FILE_PICKER_TOP).center().items_start().child(card));
 }
 
 /// A file in the picker: its name, then its folder, marked when it has changes.
