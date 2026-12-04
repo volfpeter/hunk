@@ -67,6 +67,7 @@ Check with a long string without spaces, in a narrow window.
 
 - A `key` matches the end of an element's path, and `--tree` shows paths. Elements without a key go by position: `#0`, `#1`.
 - Key names are capitalised: `Enter`, `Escape`. Arrows are `Up`, `Down`, `Left` and `Right`.
+- A key step is `{"type": "key", "name": "/", "cmd": true}`. A `physical` chord doesn't reach `on_key` as `Key::Command`.
 - Ctrl+letter is `"cmd": true`, as Ctrl reads as Cmd off macOS. With `"ctrl": true`, `is_command` doesn't match.
 - The diff's "+" only takes a press once its row is hovered, so `move` there in an earlier step.
 - `scroll` needs an `x` and `y` over the view, and a negative `dy` scrolls down.

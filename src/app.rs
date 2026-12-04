@@ -195,7 +195,7 @@ pub const APPLICATION: &str = "Application";
 // Keys are written as on Linux and Windows, which is how commands find them; `key_label` shows
 // them as macOS writes them.
 pub const PALETTE: &str = "Ctrl+K";
-pub const KEYS: &str = "Ctrl+H";
+pub const KEYS: &str = "Ctrl+/";
 pub const OPEN: &str = "Ctrl+O";
 pub const SWITCH_BRANCH: &str = "Ctrl+B";
 pub const SWITCH_BRANCH_ALIAS: &str = "Ctrl+Shift+B";
@@ -569,7 +569,7 @@ impl State {
             }
             return true;
         }
-        if event.is_command('h') {
+        if event.is_command('/') {
             if self.showing_keys {
                 self.close_keys();
             } else if !self.dialog_open() {
@@ -2713,6 +2713,7 @@ pub(crate) mod tests {
         assert_eq!(mac_key_label("Ctrl+Shift+↓"), "⇧⌘↓");
         assert_eq!(mac_key_label("Ctrl+Enter"), "⌘↩");
         assert_eq!(mac_key_label("Ctrl+\\"), "⌘\\");
+        assert_eq!(mac_key_label("Ctrl+/"), "⌘/");
         assert_eq!(mac_key_label("Delete"), "Delete");
         assert_eq!(mac_key_label("Double-click"), "Double-click");
     }
@@ -2738,11 +2739,11 @@ pub(crate) mod tests {
 
         let ctrl = |key, shift| KeyEvent { key, mods: rune::Mods { ctrl: true, cmd: true, shift, ..rune::Mods::default() } };
         state.overview.files.insert("a.txt".into(), status(false, true));
-        state.on_key(&ctrl(Key::Command('h'), false), &mut Tx::default());
+        state.on_key(&ctrl(Key::Command('/'), false), &mut Tx::default());
         state.on_key(&ctrl(Key::Enter, false), &mut Tx::default());
         assert!(state.showing_keys && !state.committing, "the keys only list");
 
-        state.on_key(&ctrl(Key::Command('h'), false), &mut Tx::default());
+        state.on_key(&ctrl(Key::Command('/'), false), &mut Tx::default());
         assert!(!state.showing_keys);
         state.on_key(&ctrl(Key::Command('2'), false), &mut Tx::default());
         assert_eq!(state.kind, Kind::Changes);

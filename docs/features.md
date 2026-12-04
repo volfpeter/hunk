@@ -219,9 +219,9 @@ Everything the app does, to try at your own pace. A tick means Peter tried it an
 - [ ] The palette shows those keys
 - [ ] Switch to any other view from the palette
 - [ ] Open a repository from the palette
-- [ ] Ctrl+H, or the question mark at the far right of the bar, lists every key, grouped as the palette groups them, Ctrl+K first
+- [ ] Ctrl+/, or the question mark at the far right of the bar, lists every key, grouped as the palette groups them, Ctrl+K first
 - [ ] The list shows keys that do nothing right now too, like Push with nothing to push
-- [ ] Ctrl+H again or Escape closes it, and git keys do nothing while it is open
+- [ ] Ctrl+/ again or Escape closes it, and git keys do nothing while it is open
 - [ ] It shows a second key where there is one: Ctrl+B / Ctrl+Shift+B
 - [ ] The palette offers it too, as Application: Keyboard shortcuts
 - [ ] Palette topics: Application, Git, View, File, Navigation; the overlay shows those with keys, in two balanced columns
@@ -230,3 +230,4 @@ Everything the app does, to try at your own pace. A tick means Peter tried it an
 - [ ] Ctrl+Shift+C copies every open comment that isn't outdated
 - [ ] Ctrl+\\ switches the diff between unified and split, also from the palette
 - [ ] On macOS, keys show as ⌘ with symbols for the other modifiers (⇧⌘S, ⌘↩) in tooltips, the palette, the shortcuts list and hints; Linux keeps Ctrl+
+- [ ] Ctrl+/ (⌘/ on macOS) opens the shortcuts list

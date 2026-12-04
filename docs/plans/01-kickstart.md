@@ -268,17 +268,17 @@ Tasks:
 
 Lists every key, grouped as the palette groups its commands, so keys can be found without remembering them.
 
-- **Ctrl+H opens it**, a picker-kind key by the rules above. The icon sits at the far right of the bar, with a tooltip showing the key.
+- **Ctrl+/ opens it**, a picker-kind key by the rules above. The icon sits at the far right of the bar, with a tooltip showing the key.
 - **Same topics, same order as the palette**, with Ctrl+K (open the palette) as the first line above them. Built from the palette's commands, so a command that gains a key, or a new command from step 4j, shows up without touching the overlay. Commands without a key are left out.
 - It lists keys, it doesn't run anything. Keys Rune provides itself (text fields, lists and the like) are left out. Our own bare keys that the palette doesn't hold, like `s` / `u`, need a place in the same list.
 
-Built: the palette's commands carry whether they can run now, rather than leaving out those that can't, so the overlay lists every key, Push's included when there is nothing to push, while the palette and the keys still offer only what can run. The overlay is a dialog, so git keys do nothing under it, and Ctrl+H closes it again, or swaps the palette for it. A command can carry a second key, shown after its own, which only Switch branch has. The overlay is "Keyboard shortcuts", in two columns split between topics so the taller is shortest, as a window 600 points tall must hold it all: `Dialog` doesn't scroll content taller than the window.
+Built: the palette's commands carry whether they can run now, rather than leaving out those that can't, so the overlay lists every key, Push's included when there is nothing to push, while the palette and the keys still offer only what can run. The overlay is a dialog, so git keys do nothing under it, and Ctrl+/ closes it again, or swaps the palette for it. A command can carry a second key, shown after its own, which only Switch branch has. The overlay is "Keyboard shortcuts", in two columns split between topics so the taller is shortest, as a window 600 points tall must hold it all: `Dialog` doesn't scroll content taller than the window.
 
 Peter rethought the topics, for the palette too, around what a command acts on: Application (Command palette, in the overlay only, Open repository, Keyboard shortcuts, Copy open comments), Git, View (the five views, Comments and the diff's layout), File, then Navigation. Topics of one command felt off. The palette opens on Open repository. The bar's pages are **views** to the user, as reviewing is what the app is for, not what a page is called: the user guide, features list and palette say view. The model keeps `Review`, a comparison of two points, and the code its names. `s` / `u` don't exist yet, so nothing of theirs is listed.
 
 Tasks:
 
-- [x] Overlay listing every key, on Ctrl+H and from a question-mark icon at the right of the bar
+- [x] Overlay listing every key, on Ctrl+/ and from a question-mark icon at the right of the bar
 
 ### DONE - Step 4i: Install from a local clone
 

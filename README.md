@@ -38,4 +38,4 @@ hunk path/to/repo     # or another one
 hunk                  # or the last one you had open
 ```
 
-Press **Ctrl+K** to see everything you can do, and **Ctrl+H** for the keyboard shortcuts. For the rest, see [how to use hunk](docs/how-to-use.md).
+Press **Ctrl+K** to see everything you can do, and **Ctrl+/** for the keyboard shortcuts (⌘ instead of Ctrl on macOS). For the rest, see [how to use hunk](docs/how-to-use.md).
