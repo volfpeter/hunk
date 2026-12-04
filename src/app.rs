@@ -192,13 +192,18 @@ impl Command {
 
 /// The topic of commands about the app rather than the repository.
 pub const APPLICATION: &str = "Application";
+// Keys are written as on Linux and Windows, which is how commands find them; `key_label` shows
+// them as macOS writes them.
 pub const PALETTE: &str = "Ctrl+K";
 pub const KEYS: &str = "Ctrl+H";
+pub const OPEN: &str = "Ctrl+O";
+pub const SWITCH_BRANCH: &str = "Ctrl+B";
+pub const SWITCH_BRANCH_ALIAS: &str = "Ctrl+Shift+B";
 pub const COMMIT: &str = "Ctrl+Enter";
 const STASH: &str = "Ctrl+Shift+S";
 pub const PULL: &str = "Ctrl+Shift+↓";
 pub const PUSH: &str = "Ctrl+Shift+↑";
-const FETCH: &str = "Ctrl+Shift+F";
+pub const FETCH: &str = "Ctrl+Shift+F";
 pub const COPY: &str = "Ctrl+Shift+C";
 pub const MERGE: &str = "Ctrl+Shift+M";
 pub const PULL_REQUEST: &str = "Ctrl+Shift+R";
@@ -210,6 +215,25 @@ const VIEWS: [&str; 5] = ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5"];
 pub const COMMENTS: &str = "Ctrl+0";
 const LAYOUT: &str = "Ctrl+\\";
 pub const DELETE: &str = "Delete";
+
+/// `key` as this platform writes it. macOS shows the modifiers as symbols ahead of the key, in
+/// its own order, with Cmd for Ctrl: "Ctrl+Shift+S" reads "⇧⌘S".
+pub fn key_label(key: &str) -> String {
+    if cfg!(target_os = "macos") { mac_key_label(key) } else { key.to_owned() }
+}
+
+fn mac_key_label(key: &str) -> String {
+    // In macOS order, as Rune reads Ctrl as Cmd there.
+    const MODIFIERS: [(&str, &str); 3] = [("Alt", "⌥"), ("Shift", "⇧"), ("Ctrl", "⌘")];
+    let Some((modifiers, last)) = key.rsplit_once('+') else { return key.to_owned() };
+    let held: Vec<&str> = modifiers.split('+').collect();
+    if !held.iter().all(|part| MODIFIERS.iter().any(|(name, _)| name == part)) {
+        return key.to_owned();
+    }
+    let symbols: String = MODIFIERS.iter().filter(|(name, _)| held.contains(name)).map(|(_, symbol)| *symbol).collect();
+    let last = if last == "Enter" { "↩" } else { last };
+    format!("{symbols}{last}")
+}
 
 /// The shortcut of the command `event` runs, of those that run only with no dialog open.
 fn command_shortcut(event: &KeyEvent) -> Option<&'static str> {
@@ -1912,7 +1936,7 @@ impl State {
     /// Every command for the repository on screen, by topic, each saying whether it can run
     /// right now. Actions on a file act on the one at the top of the diff.
     fn every_command(&self) -> Vec<Command> {
-        let open = Command::new(APPLICATION, "Open repository", |s, _| s.open_opener()).shortcut("Ctrl+O");
+        let open = Command::new(APPLICATION, "Open repository", |s, _| s.open_opener()).shortcut(OPEN);
         let shortcuts = Command::new(APPLICATION, "Keyboard shortcuts", |s, _| s.open_keys()).shortcut(KEYS);
         if self.repo.is_none() {
             return vec![open, shortcuts];
@@ -1977,7 +2001,7 @@ impl State {
         if let Some(found) = self.reviewable_pull_request() {
             offer(true, Command::new("Git", format!("Review pull request #{}", found.number), |s, _| s.open_pull_review()));
         }
-        offer(true, Command::new("Git", "Switch branch", |s, _| s.open_switcher()).shortcut("Ctrl+B").alias("Ctrl+Shift+B"));
+        offer(true, Command::new("Git", "Switch branch", |s, _| s.open_switcher()).shortcut(SWITCH_BRANCH).alias(SWITCH_BRANCH_ALIAS));
         offer(self.can_fetch(), Command::new("Git", "Fetch", |s, _| s.run(Action::Fetch)).shortcut(FETCH));
         offer(idle, Command::new("Git", "Pull", |s, _| s.run(Action::Pull)).shortcut(PULL));
         offer(self.can_push(), Command::new("Git", "Push", |s, _| s.run(Action::Push)).shortcut(PUSH));
@@ -2680,6 +2704,17 @@ pub(crate) mod tests {
         state.close_remotes();
         state.on_key(&ctrl(Key::Enter, false), &mut Tx::default());
         assert!(state.committing);
+    }
+
+    #[test]
+    fn macos_shows_modifiers_as_symbols_with_cmd_for_ctrl() {
+        assert_eq!(mac_key_label("Ctrl+K"), "⌘K");
+        assert_eq!(mac_key_label("Ctrl+Shift+S"), "⇧⌘S");
+        assert_eq!(mac_key_label("Ctrl+Shift+↓"), "⇧⌘↓");
+        assert_eq!(mac_key_label("Ctrl+Enter"), "⌘↩");
+        assert_eq!(mac_key_label("Ctrl+\\"), "⌘\\");
+        assert_eq!(mac_key_label("Delete"), "Delete");
+        assert_eq!(mac_key_label("Double-click"), "Double-click");
     }
 
     #[test]

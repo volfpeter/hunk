@@ -7,7 +7,7 @@ use rune_kit::{Badge, Button, ButtonVariant, Checkbox, ControlSize, Dialog, File
 
 use crate::action::{Action, Integration, Stashed};
 use crate::browse::{BROWSED, BROWSED_SCROLL};
-use crate::app::{APPLICATION, BROWSE_FILES, COMMENTS, COMMIT, COPY, Command, DELETE, DRAFT_NOTE, FILE_PICKER, FIND, KEYS, Kind, MERGE, PALETTE, PULL, PULL_REQUEST, PUSH, PullRequestOffer, State, Target, copy_label};
+use crate::app::{APPLICATION, BROWSE_FILES, COMMENTS, COMMIT, COPY, Command, DELETE, DRAFT_NOTE, FETCH, FILE_PICKER, FIND, KEYS, Kind, MERGE, OPEN, PALETTE, SWITCH_BRANCH, PULL, PULL_REQUEST, PUSH, PullRequestOffer, State, Target, copy_label, key_label};
 use crate::comments::{Comment, Group};
 use crate::find::{self, Step};
 use crate::gh::{PullRequest, Status, Verdict};
@@ -256,14 +256,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// The way to a repository, without one on screen, and the way to make the folder opened one.
 fn welcome(s: &State, k: &Kit) -> El {
-    let open = Button::new("Open a repository").shortcut("Ctrl+O").on_press(State::open_opener);
+    let open = Button::new("Open a repository").shortcut(key_label(OPEN)).on_press(State::open_opener);
     let content = match &s.not_repository {
         Some(folder) => {
             let buttons = row().gap(8.0).child(Button::new("Initialise repository").on_press(State::init_folder).build(k)).child(open.variant(ButtonVariant::Ghost).build(k));
             let said = text(format!("{} isn't in a Git repository.", tilde(folder))).font(k.ty.ui_medium).color(k.c.text_base).wrap_anywhere();
             col().w_full().items_center().gap(16.0).child(said).child(buttons)
         }
-        None => col().items_center().gap(8.0).child(open.build(k)).child(text("Ctrl+O").font(k.ty.ui).color(k.c.text_faint)),
+        None => col().items_center().gap(8.0).child(open.build(k)).child(text(key_label(OPEN)).font(k.ty.ui).color(k.c.text_faint)),
     };
     sheet(k, col().key("welcome").w_full().grow(1.0).center().padding(32.0).child(content))
 }
@@ -312,8 +312,8 @@ fn bar(s: &State, k: &Kit) -> El {
     let find = BarButton::new(&rune_kit::glyphs::SEARCH, "Find".to_owned()).shortcut(FIND).pressed(s.finding).build(k, |s, _| s.toggle_find());
     let keys = BarButton::new(&KEYS_ICON, "Keyboard shortcuts".to_owned()).shortcut(KEYS).muted(true).build(k, |s, _| s.open_keys());
 
-    let repository = head_button(s.repo_name(), "Open another repository", "Ctrl+O").disabled(!s.can_open()).on_press(State::open_opener);
-    let branch = head_button(s.overview.head.clone(), "Switch branch", "Ctrl+B").variant(ButtonVariant::GhostMuted).on_press(State::open_switcher);
+    let repository = head_button(s.repo_name(), "Open another repository", OPEN).disabled(!s.can_open()).on_press(State::open_opener);
+    let branch = head_button(s.overview.head.clone(), "Switch branch", SWITCH_BRANCH).variant(ButtonVariant::GhostMuted).on_press(State::open_switcher);
 
     row()
         .key("bar")
@@ -383,7 +383,7 @@ impl BarButton {
                 None => button,
             };
             let button = match self.shortcut {
-                Some(shortcut) => button.shortcut(shortcut),
+                Some(shortcut) => button.shortcut(key_label(shortcut)),
                 None => button,
             };
             return button.on_press_tx(press).build(k);
@@ -395,7 +395,7 @@ impl BarButton {
             None => button,
         };
         let button = match self.shortcut {
-            Some(shortcut) => button.shortcut(shortcut),
+            Some(shortcut) => button.shortcut(key_label(shortcut)),
             None => button,
         };
         button.label_with(move |font, ink| text(count).font(font).color(ink)).on_press_tx(press).build(k)
@@ -412,7 +412,7 @@ fn operation_button(s: &State, k: &Kit, operation: &Operation) -> El {
         (Operation::Rebase { .. }, n) => format!("Rebasing, {}", plural(n, "conflict")),
     };
     let ink = k.c.warning.fg;
-    let button = Button::new(label.clone()).variant(ButtonVariant::Ghost).help(underway(s, operation)).shortcut(MERGE);
+    let button = Button::new(label.clone()).variant(ButtonVariant::Ghost).help(underway(s, operation)).shortcut(key_label(MERGE));
     button.label_with(move |font, _| one_line(label).font(font).color(ink)).on_press(State::open_merger).build(k).key("operation")
 }
 
@@ -448,7 +448,7 @@ fn plural(count: usize, noun: &str) -> String {
 
 /// A button in the bar naming what is on screen, cut to fit.
 fn head_button(name: String, help: &str, shortcut: &str) -> Button {
-    Button::new(name.clone()).variant(ButtonVariant::Ghost).label_with(move |font, ink| one_line(name).font(font).color(ink)).help(help).shortcut(shortcut)
+    Button::new(name.clone()).variant(ButtonVariant::Ghost).label_with(move |font, ink| one_line(name).font(font).color(ink)).help(help).shortcut(key_label(shortcut))
 }
 
 /// Says that `action` is running.
@@ -604,7 +604,7 @@ fn row_menu(s: &State, k: &Kit, overlays: &mut Vec<El>) {
         let item = MenuItem::new(action.label()).danger(action.destroys()).disabled(action.runs_git() && !idle);
         let item = match action {
             RowAction::CheckOut | RowAction::Apply => item.shortcut("Double-click"),
-            RowAction::DeleteBranch | RowAction::Drop => item.shortcut(DELETE),
+            RowAction::DeleteBranch | RowAction::Drop => item.shortcut(key_label(DELETE)),
             _ => item,
         };
         let row = open.row.clone();
@@ -629,7 +629,7 @@ fn main(s: &State, k: &Kit) -> El {
     if let Some(error) = &s.error {
         return area.center().padding(16.0).child(text(error.clone()).font(k.ty.ui).color(k.c.text_muted).wrap_anywhere());
     }
-    let watch_error = s.watch_error.as_ref().map(|error| format!("Changes won't show up by themselves, so run Refresh from the palette (Ctrl+K). {error}"));
+    let watch_error = s.watch_error.as_ref().map(|error| format!("Changes won't show up by themselves, so run Refresh from the palette ({}). {error}", key_label(PALETTE)));
     let area = area
         .child(diff_status(s, k))
         .children(s.comments.error.as_ref().map(|error| error_line(k, error)))
@@ -705,7 +705,7 @@ fn comment_groups(s: &State, k: &Kit) -> El {
     let open = s.comments.count(Group::All) - outdated - resolved;
     let to_copy = s.comments_to_copy().len();
     let (glyph, help) = if s.just_copied(None) { (k.glyph.check, "Copied".to_owned()) } else { (k.glyph.copy, format!("{}, as one prompt for an agent", copy_label(to_copy))) };
-    let copy = action_icon(glyph, help, to_copy == 0).shortcut(COPY).on_press_tx(State::copy_open_comments).build(k).key("copy-open");
+    let copy = action_icon(glyph, help, to_copy == 0).shortcut(key_label(COPY)).on_press_tx(State::copy_open_comments).build(k).key("copy-open");
     let resolve = action_icon(&RESOLVE_ICON, "Resolve all comments, outdated ones too".to_owned(), open + outdated == 0);
     let resolve = resolve.on_press(State::resolve_all_comments).build(k).key("resolve-all");
     let review = s.reviewable_pull_request().map(|found| {
@@ -839,7 +839,7 @@ fn comment_field(k: &Kit, edit: &TextEdit, writing: Writing) -> El {
         .items_center()
         .child(Button::new(save_label).disabled(edit.text.trim().is_empty()).on_press(save).build(k))
         .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(cancel).build(k))
-        .child(text("Ctrl+Enter saves").font(k.ty.text_small).color(k.c.text_faint));
+        .child(text(format!("{} saves", key_label("Ctrl+Enter"))).font(k.ty.text_small).color(k.c.text_faint));
     col().w_full().gap(8.0).child(field.build(k)).child(buttons)
 }
 
@@ -1025,7 +1025,7 @@ fn commit_dialog(s: &State, k: &Kit, overlays: &mut Vec<El>) {
         .w_full()
         .gap(8.0)
         .items_center()
-        .child(one_line("Ctrl+Enter commits".to_owned()).font(k.ty.text_small).color(k.c.text_faint))
+        .child(one_line(format!("{} commits", key_label(COMMIT))).font(k.ty.text_small).color(k.c.text_faint))
         .child(row().grow(1.0))
         .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(State::cancel_commit).build(k))
         .child(Button::new(label).disabled(!s.can_commit()).on_press(State::commit).build(k));
@@ -1268,7 +1268,7 @@ fn open_dialog(s: &State, k: &Kit, overlays: &mut Vec<El>) {
         _ => "No folders match",
     };
     let list = if offer.choices.is_empty() && !s.offer_pending() { list.child(muted(k, none).py(8.0)) } else { list };
-    let hint = text("Tab completes the folder, Enter opens it, Ctrl+Enter in a new window").font(k.ty.text_small).color(k.c.text_faint).px(8.0);
+    let hint = text(format!("Tab completes the folder, Enter opens it, {} in a new window", key_label("Ctrl+Enter"))).font(k.ty.text_small).color(k.c.text_faint).px(8.0);
     let content = col().w_full().px(16.0).pb(16.0).gap(12.0).child(field.build(k)).child(list).child(hint);
     Dialog::new("open", "Open a repository").width(PICKER_WIDTH).fit().open(true).on_close(State::close_opener).child(content).build(k, overlays);
     pin_to_top(overlays);
@@ -1281,12 +1281,12 @@ fn keys_dialog(s: &State, k: &Kit, overlays: &mut Vec<El>) {
         return;
     }
     let heading = |topic: &str| text(topic.to_owned()).font(k.ty.text_small).color(k.c.text_faint).px(8.0).pb(4.0);
-    let mut sections: Vec<(&str, Vec<El>)> = vec![(APPLICATION, vec![heading(APPLICATION), key_row(k, "Command palette", PALETTE)])];
+    let mut sections: Vec<(&str, Vec<El>)> = vec![(APPLICATION, vec![heading(APPLICATION), key_row(k, "Command palette", &key_label(PALETTE))])];
     for command in s.keyed_commands() {
         if sections.last().is_none_or(|(topic, _)| *topic != command.topic) {
             sections.push((command.topic, vec![heading(command.topic)]));
         }
-        let keys = command.shortcut.into_iter().chain(command.alias).collect::<Vec<_>>().join(" / ");
+        let keys = command.shortcut.into_iter().chain(command.alias).map(key_label).collect::<Vec<_>>().join(" / ");
         if let Some((_, rows)) = sections.last_mut() {
             rows.push(key_row(k, &command.label, &keys));
         }
@@ -1362,7 +1362,7 @@ fn branch_dialog(s: &State, k: &Kit, overlays: &mut Vec<El>) {
         .items_center()
         .child(one_line("Type a new name to create a branch".to_owned()).font(k.ty.text_small).color(k.c.text_faint).px(8.0))
         .child(row().grow(1.0))
-        .child(small_button("Fetch").shortcut("Ctrl+Shift+F").help("Get every remote's branches").disabled(!s.can_fetch()).on_press(|s: &mut State| s.run(Action::Fetch)).build(k))
+        .child(small_button("Fetch").shortcut(key_label(FETCH)).help("Get every remote's branches").disabled(!s.can_fetch()).on_press(|s: &mut State| s.run(Action::Fetch)).build(k))
         .child(small_button("Remotes").on_press(State::open_remotes).build(k));
     let content = col().w_full().px(16.0).pb(16.0).gap(12.0).child(field.build(k)).child(list).child(footer);
     Dialog::new("switch-branch", "Switch branch").width(PICKER_WIDTH).fit().open(true).on_close(State::close_switcher).child(content).build(k, overlays);
@@ -1608,10 +1608,10 @@ fn browse_bar(s: &State, k: &Kit) -> El {
     let visit = |glyph: &'static Icon, help: &str, forward: bool| {
         action_icon(glyph, help.to_owned(), !s.browser.can_go(forward)).on_press(move |s: &mut State| s.browse_visit(forward)).build(k)
     };
-    let pick = Button::new("Open a file").variant(ButtonVariant::GhostMuted).control_size(ControlSize::Small).shortcut(FILE_PICKER).on_press(State::open_file_picker);
+    let pick = Button::new("Open a file").variant(ButtonVariant::GhostMuted).control_size(ControlSize::Small).shortcut(key_label(FILE_PICKER)).on_press(State::open_file_picker);
     let close = action_icon(&rune_kit::glyphs::CLOSE, "Close (Escape)".to_owned(), false).on_press(State::close_browser).build(k);
     let shown = s.browser.tree_open;
-    let files = action_icon(&FILE_TREE_ICON, format!("{} files ({BROWSE_FILES})", if shown { "Hide" } else { "Show" }), false).label("Files").pressed(shown);
+    let files = action_icon(&FILE_TREE_ICON, format!("{} files ({})", if shown { "Hide" } else { "Show" }, key_label(BROWSE_FILES)), false).label("Files").pressed(shown);
     let files = files.on_press_tx(move |s: &mut State, tx: &mut Tx| s.set_file_tree(!shown, tx)).build(k);
     let changed = s.browser.changes;
     let changes = action_icon(&CHANGES_ICON, format!("{} changes", if changed { "Hide" } else { "Show" }), false).label("Changes").pressed(changed);
@@ -1777,7 +1777,7 @@ fn pin_to_top(overlays: &mut Vec<El>) {
 
 /// A command in the palette, its key at the end.
 fn palette_row(k: &Kit, command: &Command, active: bool, index: usize) -> El {
-    let shortcut = command.shortcut.map(|key| text(key).font(k.ty.mono).color(k.c.text_faint));
+    let shortcut = command.shortcut.map(|key| text(key_label(key)).font(k.ty.mono).color(k.c.text_faint));
     picker_row(k, format!("command{index}"), command.title(), shortcut, active, move |s, tx| s.run_command(index, tx))
 }
 

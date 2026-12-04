@@ -229,3 +229,4 @@ Everything the app does, to try at your own pace. A tick means Peter tried it an
 - [ ] Ctrl+0 opens the comments page
 - [ ] Ctrl+Shift+C copies every open comment that isn't outdated
 - [ ] Ctrl+\\ switches the diff between unified and split, also from the palette
+- [ ] On macOS, keys show as ⌘ with symbols for the other modifiers (⇧⌘S, ⌘↩) in tooltips, the palette, the shortcuts list and hints; Linux keeps Ctrl+

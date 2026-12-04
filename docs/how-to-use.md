@@ -12,6 +12,10 @@ It builds the app and installs the `hunk` command in `~/.local/bin`, which must 
 
 To update, `git pull` and run `./install.sh` again. `./install.sh --uninstall` removes everything it installed. Your comments stay in each repository, under `.git/hunk/`.
 
+## Keys
+
+Keys are written as on Linux. On macOS, **Ctrl** is **⌘**, and the app shows keys the macOS way: **Ctrl+Shift+S** reads **⇧⌘S**.
+
 ## Open a repository
 
 `hunk ~/dev/project` opens the repository that folder is in, and `hunk .` the one you're in. `hunk` alone opens the last repository you had open. Without one it shows an empty window, with **Open a repository**.
