@@ -186,7 +186,7 @@ They use your own Git setup, but can't answer prompts: if Git needs a password i
 
 ## Commands
 
-**Ctrl+K** opens a list of everything you can do right now. Each command starts with its topic, such as **Git:** or **View:**. Type to filter, by topic too, with the letters only needing to come in order, the best match first, use the arrow keys to pick and **Enter** to run the command marked with **›**. Actions on a file act on the one at the top of the diff, and those on a branch or stash on the one selected in the list.
+**Ctrl+K** opens a list of everything you can do right now. Each command starts with its topic, such as **Git:** or **View:**. Type to filter, by topic too, with the letters only needing to come in order, the best match first, use the arrow keys to pick and **Enter** to run the command marked with **›**. Actions on a file act on the one at the top of the diff. **Apply stash…**, **Pop stash…**, **Drop stash…** and **Delete branch…** open a list to pick the stash or branch from, newest stash first, so Enter takes the latest.
 
 The list also moves through the diff, switches to another view and opens another repository. A command with a key shows it, to use without the list: **]** and **[** go to the next and previous file, **j** and **k** to the next and previous change.
 

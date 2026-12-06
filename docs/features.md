@@ -148,6 +148,7 @@ Everything the app does, to try at your own pace. A tick means Peter tried it an
 - [ ] Every row of a list has a ⋯ menu, also opened by a right-click or the Menu key, acting on that row without showing it
 - [ ] A branch's menu: check out, update from the branch it tracks without checking it out (fast-forward only), merge or rebase, copy the name, delete; the current branch's: pull, push, copy the name
 - [ ] A stash's menu: apply, pop, drop
+- [ ] Apply, pop or drop a stash from the palette in any view: it lists the stashes by name, newest first, filtered by typing
 - [ ] Delete asks to delete the selected branch or drop the selected stash, then selects the row below, so the next press goes on; their menus show the key
 - [ ] A commit's menu copies its hash; the last commit's also undoes it
 - [ ] A file's menu: stage or unstage, open it in the file overlay, copy its path, discard
@@ -161,7 +162,7 @@ Everything the app does, to try at your own pace. A tick means Peter tried it an
 - [ ] When either has commits to move, both show a count, 0 included, so they keep the same width
 - [ ] Undo the last commit from the palette, keeping its changes staged and its message for the next commit; it asks first once the commit is pushed
 - [ ] Discard all changes (Changes) or all unstaged changes (Staging) from the palette, after a confirm counting the new files it deletes
-- [ ] Delete the branch selected in Branches from the palette, the confirm saying whether its commits are lost
+- [ ] Delete a branch from the palette in any view, picked from the other branches, the confirm saying whether its commits are lost
 - [ ] Force push from the palette once the branch and its remote went apart, refused if the remote moved since the last fetch
 - [ ] When git fails, its message shows in a dialog
 - [ ] A notice says what an operation did, for a few seconds: commit, stash, checkout, discard, pull, push and the rest, but not staging
@@ -209,7 +210,7 @@ Everything the app does, to try at your own pace. A tick means Peter tried it an
 
 - [ ] Ctrl+K opens the palette, with what's possible right now
 - [ ] Filter by typing, pick with the arrow keys, run with Enter
-- [ ] Typing matches letters in order but not together, best match first, in the palette, the branch switcher, the merge dialog and the open dialog
+- [ ] Typing matches letters in order but not together, best match first, in the palette, the branch switcher, the merge dialog, the stash and branch pickers and the open dialog
 - [ ] Commands are grouped by topic, and typing a topic filters to it
 - [ ] File commands act on the file at the top of the diff
 - [ ] Next and previous file and hunk from the palette, showing their keys

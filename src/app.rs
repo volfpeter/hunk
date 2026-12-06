@@ -109,6 +109,26 @@ impl Kind {
     }
 }
 
+/// What the entry picker does to the stash or branch picked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    ApplyStash,
+    PopStash,
+    DropStash,
+    DeleteBranch,
+}
+
+impl Pick {
+    pub fn label(self) -> &'static str {
+        match self {
+            Pick::ApplyStash => "Apply stash",
+            Pick::PopStash => "Pop stash",
+            Pick::DropStash => "Drop stash",
+            Pick::DeleteBranch => "Delete branch",
+        }
+    }
+}
+
 /// What the diff on screen shows.
 struct Shown {
     review: Review,
@@ -168,12 +188,14 @@ pub struct Command {
     pub alias: Option<&'static str>,
     /// Whether it can run right now.
     available: bool,
+    /// Whether the palette leaves it out, as only its key runs it.
+    key_only: bool,
     run: Run,
 }
 
 impl Command {
     fn new(topic: &'static str, label: impl Into<String>, run: impl Fn(&mut State, &mut Tx) + 'static) -> Command {
-        Command { topic, label: label.into(), shortcut: None, alias: None, available: true, run: Box::new(run) }
+        Command { topic, label: label.into(), shortcut: None, alias: None, available: true, key_only: false, run: Box::new(run) }
     }
 
     fn shortcut(self, key: &'static str) -> Command {
@@ -182,6 +204,10 @@ impl Command {
 
     fn alias(self, key: &'static str) -> Command {
         Command { alias: Some(key), ..self }
+    }
+
+    fn key_only(self) -> Command {
+        Command { key_only: true, ..self }
     }
 
     /// Its topic and label, as one line.
@@ -338,6 +364,11 @@ pub struct State {
     pub managing_remotes: bool,
     pub remote_name_text: TextEdit,
     pub remote_url_text: TextEdit,
+    /// What the entry picker does, while it is open.
+    pub picking: Option<Pick>,
+    /// The highlighted row of the entry picker.
+    pub picked: usize,
+    pub pick_text: TextEdit,
     /// The highlighted row of the merge dialog, while it is open.
     pub merger: Option<usize>,
     pub merge_text: TextEdit,
@@ -430,6 +461,9 @@ impl State {
             managing_remotes: false,
             remote_name_text: TextEdit::default(),
             remote_url_text: TextEdit::default(),
+            picking: None,
+            picked: 0,
+            pick_text: TextEdit::default(),
             merger: None,
             merge_text: TextEdit::default(),
             integration: Integration::Merge,
@@ -1159,10 +1193,6 @@ impl State {
         }
     }
 
-    pub fn ask_to_drop_stash(&mut self) {
-        self.confirming = self.selected_of(Kind::Stashes).map(Action::DropStash);
-    }
-
     pub fn confirm_action(&mut self) {
         if let Some(action) = self.confirming.take() {
             self.run(action);
@@ -1247,14 +1277,8 @@ impl State {
     }
 
     /// The branch selected in the list, unless it is the current one.
-    pub fn branch_to_check_out(&self) -> Option<String> {
+    pub fn selected_branch(&self) -> Option<String> {
         self.selected_of(Kind::Branches).filter(|branch| *branch != self.overview.head)
-    }
-
-    pub fn check_out_selected(&mut self) {
-        if let Some(branch) = self.branch_to_check_out() {
-            self.run(Action::Checkout(branch));
-        }
     }
 
     /// Opens the branch switcher, offering every branch.
@@ -1296,9 +1320,10 @@ impl State {
         }
     }
 
-    /// The selected branch is deleted, once confirmed. Not the current one.
-    pub fn ask_to_delete_branch(&mut self) {
-        self.confirming = self.branch_to_check_out().map(Action::DeleteBranch);
+    /// The branch or stash selected in the list is deleted, once confirmed. Not the current
+    /// branch.
+    pub fn ask_to_delete_selected(&mut self) {
+        self.confirming = self.selected_stash().map(Action::DropStash).or_else(|| self.selected_branch().map(Action::DeleteBranch));
     }
 
     /// Opens the merge dialog: the branches to bring in, or the merge or rebase that stopped.
@@ -1428,16 +1453,53 @@ impl State {
         self.selected_of(Kind::Stashes)
     }
 
-    pub fn apply_selected_stash(&mut self) {
-        if let Some(stash) = self.selected_stash() {
-            self.run(Action::ApplyStash(stash));
+    /// Opens the entry picker, offering what `pick` acts on.
+    pub fn open_picker(&mut self, pick: Pick) {
+        self.palette = None;
+        self.pick_text = TextEdit::default();
+        self.picking = Some(pick);
+        self.picked = 0;
+        self.focus(|s| &mut s.pick_text);
+    }
+
+    pub fn close_picker(&mut self) {
+        self.picking = None;
+    }
+
+    /// What the entry picker offers for what is typed: the stashes, newest first, or every branch
+    /// but the current one.
+    pub fn pick_offer(&self) -> Vec<Entry> {
+        let entries = match self.picking {
+            None => return Vec::new(),
+            Some(Pick::DeleteBranch) => self.overview.branches.iter().filter(|branch| branch.id != self.overview.head).cloned().collect(),
+            Some(_) => self.overview.stashes.clone(),
+        };
+        fuzzy::rank(&self.pick_text.text, entries, |entry| &entry.title)
+    }
+
+    /// Moves the entry picker's highlight by `rows`, stopping at the ends.
+    pub fn move_picker(&mut self, rows: isize) {
+        let last = self.pick_offer().len().saturating_sub(1);
+        self.picked = self.picked.saturating_add_signed(rows).min(last);
+    }
+
+    /// Does what the entry picker is for to the entry on row `row`, once confirmed if it deletes,
+    /// and closes the picker. It stays open while an action runs, which would refuse it.
+    pub fn pick_entry(&mut self, row: usize) {
+        let Some(pick) = self.picking.filter(|_| self.running.is_none()) else { return };
+        let Some(Entry { id, .. }) = self.pick_offer().into_iter().nth(row) else { return };
+        self.close_picker();
+        match pick {
+            Pick::ApplyStash => self.run(Action::ApplyStash(id)),
+            Pick::PopStash => self.run(Action::PopStash(id)),
+            Pick::DropStash => self.confirming = Some(Action::DropStash(id)),
+            Pick::DeleteBranch => self.confirming = Some(Action::DeleteBranch(id)),
         }
     }
 
-    pub fn pop_selected_stash(&mut self) {
-        if let Some(stash) = self.selected_stash() {
-            self.run(Action::PopStash(stash));
-        }
+    /// What the stash `id` is called, or `id` once it is gone.
+    pub fn stash_title(&self, id: &str) -> String {
+        self.overview.stashes.iter().find(|stash| stash.id == id).map_or(id, |stash| &stash.title).to_owned()
     }
 
     /// The branch the Branches review shows, on the forge, with its base there: none when the
@@ -1849,7 +1911,7 @@ impl State {
 
     /// What the palette offers for what has been typed into it, as [`fuzzy::rank`] ranks it.
     pub fn palette_commands(&self) -> Vec<Command> {
-        let titled = self.commands().into_iter().map(|command| (command.title(), command)).collect();
+        let titled = self.commands().into_iter().filter(|command| !command.key_only).map(|command| (command.title(), command)).collect();
         fuzzy::rank(&self.palette_text.text, titled, |(title, _)| title).into_iter().map(|(_, command)| command).collect()
     }
 
@@ -1966,21 +2028,13 @@ impl State {
         offer(self.can_start_commit(), Command::new("Git", "Commit", |s, _| s.start_commit()).shortcut(COMMIT));
         offer(idle && self.undoable().is_some(), Command::new("Git", "Undo last commit", |s, _| s.undo_commit()));
         offer(self.can_stash(), Command::new("Git", "Stash", |s, _| s.start_stash()).shortcut(STASH));
-        if let Some(stash) = self.selected_stash() {
-            offer(idle, Command::new("Git", format!("Apply stash {stash}"), |s, _| s.apply_selected_stash()));
-            offer(idle, Command::new("Git", format!("Pop stash {stash}"), |s, _| s.pop_selected_stash()));
+        let stashes = !self.overview.stashes.is_empty();
+        let other_branches = self.overview.branches.iter().any(|branch| branch.id != self.overview.head);
+        for (pick, offered) in [(Pick::ApplyStash, stashes), (Pick::PopStash, stashes), (Pick::DropStash, stashes), (Pick::DeleteBranch, other_branches)] {
+            offer(offered, Command::new("Git", format!("{}…", pick.label()), move |s, _| s.open_picker(pick)));
         }
-        if let Some(branch) = self.branch_to_check_out() {
-            offer(idle, Command::new("Git", format!("Check out {branch}"), |s, _| s.check_out_selected()));
-        }
-        let delete = match (self.selected_stash(), self.branch_to_check_out()) {
-            (Some(stash), _) => Some(Command::new("Git", format!("Drop stash {stash}"), |s, _| s.ask_to_drop_stash())),
-            (_, Some(branch)) => Some(Command::new("Git", format!("Delete branch {branch}"), |s, _| s.ask_to_delete_branch())),
-            _ => None,
-        };
-        let deletable = delete.is_some();
-        let delete = delete.unwrap_or_else(|| Command::new("Git", "Delete branch or drop stash", |_, _| {}));
-        offer(idle && deletable, delete.shortcut(DELETE));
+        let deletable = self.selected_stash().is_some() || self.selected_branch().is_some();
+        offer(idle && deletable, Command::new("Git", "Delete branch or drop stash", |s, _| s.ask_to_delete_selected()).shortcut(DELETE).key_only());
         let merge = if self.overview.operation.is_some() { "Merge or rebase in progress" } else { "Merge or rebase" };
         offer(self.overview.last_commit.is_some(), Command::new("Git", merge, |s, _| s.open_merger()).shortcut(MERGE));
         let shown = self.branch_on_forge().zip(self.pull_request_offer()).map(|(((_, branch), _), offer)| match offer {
@@ -2064,7 +2118,7 @@ impl State {
     }
 
     fn dialog_open(&self) -> bool {
-        let pickers = self.switcher.is_some() || self.merger.is_some() || self.shell.opener.is_some() || self.browser.open || self.browser.picker.is_some();
+        let pickers = self.switcher.is_some() || self.picking.is_some() || self.merger.is_some() || self.shell.opener.is_some() || self.browser.open || self.browser.picker.is_some();
         let dialogs = self.deleting.is_some() || self.deleting_group.is_some() || self.confirming.is_some() || self.committing || self.stashing.is_some() || self.managing_remotes || self.action_failure.is_some() || self.showing_keys || self.row_menu.is_some() || self.pull_review.is_some();
         pickers || dialogs
     }
@@ -2673,6 +2727,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn stash_and_branch_commands_pick_from_a_list_whatever_the_list_selects() {
+        let (_fixture, mut state) = state();
+        let entry = |id: &str, title: &str| Entry { id: id.into(), title: title.into(), detail: String::new() };
+        state.overview.head = "main".into();
+        state.overview.branches = vec![entry("main", "main"), entry("feature", "feature")];
+        state.overview.stashes = vec![entry("abc", "On main: latest"), entry("def", "On main: older")];
+        state.select_kind(Kind::Stashes);
+        state.list.select("def");
+
+        state.open_picker(Pick::DropStash);
+        state.pick_entry(0);
+        assert_eq!((state.picking, &state.confirming), (None, &Some(Action::DropStash("abc".into()))), "the newest, not the one selected");
+
+        state.cancel_action();
+        state.open_picker(Pick::DeleteBranch);
+        assert_eq!(state.pick_offer(), [entry("feature", "feature")]);
+        state.pick_entry(0);
+        assert_eq!(state.confirming, Some(Action::DeleteBranch("feature".into())));
+    }
+
+    #[test]
     fn the_palette_stays_shut_behind_another_dialog() {
         let (_fixture, mut state) = state();
         let ctrl_k = KeyEvent { key: Key::Command('k'), mods: rune::Mods { ctrl: true, cmd: true, ..rune::Mods::default() } };
@@ -3001,14 +3076,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_current_branch_is_picked_first_and_any_other_can_be_checked_out() {
+    fn the_current_branch_is_picked_first_and_never_counts_as_selected() {
         let (_fixture, mut state) = state();
         state.overview.head = "main".to_owned();
         state.overview.branches = ["feature", "main"].map(|name| Entry { id: name.to_owned(), title: name.to_owned(), detail: String::new() }).to_vec();
         state.select_kind(Kind::Branches);
-        assert_eq!(state.branch_to_check_out(), None);
+        assert_eq!(state.selected_branch(), None);
 
         state.list.select("feature");
-        assert_eq!(state.branch_to_check_out().as_deref(), Some("feature"));
+        assert_eq!(state.selected_branch().as_deref(), Some("feature"));
     }
 }

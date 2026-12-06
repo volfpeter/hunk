@@ -353,6 +353,8 @@ The comments page has a thin sheet of its own above the diff: each status's coun
 
 The current branch's pull request has a command and a key (Ctrl+Shift+R) in every view, not only in Branches with the branch selected: open it if one is known, else open the forge's form. Creating pushes first whenever the branch has no upstream or commits it lacks, as the form shows only what the forge has; a failed push stops there. The base is the branch's parent, found as the Branches review finds it, on a worker. On GitHub, before `gh` has answered, it offers to create; GitHub's form then points to the existing one. In Branches with the current branch selected, the palette offers only this command, as it does more than the selected branch's.
 
+The palette never acts on the list's selection, which may be in a view not on screen: Apply, Pop and Drop stash and Delete branch each open a picker, the newest stash highlighted, even when there is only one. Check out left the palette, as Switch branch does it. Stashes show by their title, never their hash. The Delete key still acts on the selected row, so its command is key-only: the shortcuts list shows it, the palette doesn't.
+
 Tasks:
 
 - [ ] Rework the top panel: a clear purpose in every review, and clear separation from the diff (the bar also overflows narrow windows, which hides Pull and Push; step 4f's icons and counts made it fit 900 points)
@@ -405,7 +407,7 @@ Acting on a branch or stash meant selecting it, which also showed it, then press
 
 Decided with Peter:
 
-- **Every list row has a menu**, from a `⋯` at its end, a right-click, or the Menu key and Shift+F10. It acts on its row without selecting it, so the diff doesn't move; the palette still acts on the selection. Branches, stashes, commits and files alike, so a right-click works wherever one is tried.
+- **Every list row has a menu**, from a `⋯` at its end, a right-click, or the Menu key and Shift+F10. It acts on its row without selecting it, so the diff doesn't move. Branches, stashes, commits and files alike, so a right-click works wherever one is tried.
 - **Double-click (and Enter) does the common thing**: checks out a branch, applies a stash (not pop). The menu repeats it, marked Double-click, as nothing else would tell.
 - **No text buttons on the rows** of branches and stashes: there's no good icon for check out or apply, and words would crowd the row. The age moved from the row's end to right after the name, muted and short (`18h ago`), so the `⋯` is all that's at the end. The branch dialogs show the short age too.
 - **The `⋯` always shows**: a `Tree` can't show something on one row's hover (`docs/rune-quirks.md`).

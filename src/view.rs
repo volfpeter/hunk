@@ -7,7 +7,7 @@ use rune_kit::{Badge, Button, ButtonVariant, Checkbox, ControlSize, Dialog, File
 
 use crate::action::{Action, Integration, Stashed};
 use crate::browse::{BROWSED, BROWSED_SCROLL};
-use crate::app::{APPLICATION, BROWSE_FILES, COMMENTS, COMMIT, COPY, Command, DELETE, DRAFT_NOTE, FETCH, FILE_PICKER, FIND, KEYS, Kind, MERGE, OPEN, PALETTE, SWITCH_BRANCH, PULL, PULL_REQUEST, PUSH, PullRequestOffer, State, Target, copy_label, key_label};
+use crate::app::{APPLICATION, BROWSE_FILES, COMMENTS, COMMIT, COPY, Command, DELETE, DRAFT_NOTE, FETCH, FILE_PICKER, FIND, KEYS, Kind, MERGE, OPEN, PALETTE, Pick, SWITCH_BRANCH, PULL, PULL_REQUEST, PUSH, PullRequestOffer, State, Target, copy_label, key_label};
 use crate::comments::{Comment, Group};
 use crate::find::{self, Step};
 use crate::gh::{PullRequest, Status, Verdict};
@@ -248,6 +248,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     palette_dialog(s, &k, &mut overlays);
     open_dialog(s, &k, &mut overlays);
     branch_dialog(s, &k, &mut overlays);
+    entry_picker(s, &k, &mut overlays);
     keys_dialog(s, &k, &mut overlays);
     outcome_toast(s, &k, &mut overlays);
     if !s.has_repository() {
@@ -970,7 +971,7 @@ fn action_dialog(s: &State, k: &Kit, overlays: &mut Vec<El>) {
     let (title, (subject, consequence), lasting) = match action {
         Action::DiscardChanges(paths) => ("Discard changes?", discarded(paths, "committed"), true),
         Action::DiscardUnstaged(paths) => ("Discard changes?", discarded(paths, "staged"), true),
-        Action::DropStash(stash) => ("Drop stash?", (stash.clone(), "The changes it holds are lost.".to_owned()), true),
+        Action::DropStash(stash) => ("Drop stash?", (s.stash_title(stash), "The changes it holds are lost.".to_owned()), true),
         // Adding a remote again and fetching brings its branches back.
         Action::RemoveRemote(name) => ("Remove remote?", (name.clone(), "Its branches go from here too, and local branches stop tracking them.".to_owned()), false),
         Action::UndoCommit { message, .. } => {
@@ -1393,6 +1394,40 @@ fn branch_row(s: &State, k: &Kit, choice: &BranchChoice, active: bool, index: us
     };
     let detail = one_line(detail).truncate_head().max_w(DETAIL_MAX_WIDTH).font(k.ty.text_small).color(k.c.text_faint);
     picker_row(k, format!("branch{index}"), title, Some(detail), active, move |s, _| s.pick_branch(index))
+}
+
+/// The stashes or branches to pick from, for what the picker does.
+fn entry_picker(s: &State, k: &Kit, overlays: &mut Vec<El>) {
+    let Some(pick) = s.picking else { return };
+    let (label, none) = if pick == Pick::DeleteBranch { ("Branch", "No other branches match") } else { ("Stash", "No stashes match") };
+    let field = TextInput::new(&s.pick_text)
+        .width(None)
+        .placeholder("Type to filter")
+        .label(label)
+        .on_edit(|s: &mut State| &mut s.pick_text)
+        .on_change(|s: &mut State, tx: &mut Tx| {
+            s.picked = 0;
+            reveal_row(tx, "entries", "entry", Some(s.picked));
+        })
+        .on_submit(|s: &mut State, _: &mut Tx| s.pick_entry(s.picked))
+        .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| match event.key {
+            Key::Up | Key::Down => {
+                s.move_picker(if event.key == Key::Up { -1 } else { 1 });
+                reveal_row(tx, "entries", "entry", Some(s.picked));
+                true
+            }
+            _ => edit_by_word(&mut s.pick_text, event),
+        });
+    let offer = s.pick_offer();
+    let rows = offer.iter().enumerate().map(|(index, entry)| {
+        let detail = one_line(entry.detail.clone()).truncate_head().max_w(DETAIL_MAX_WIDTH).font(k.ty.text_small).color(k.c.text_faint);
+        picker_row(k, format!("entry{index}"), entry.title.clone(), Some(detail), index == s.picked, move |s, _| s.pick_entry(index))
+    });
+    let list = dialog_list("entries").role("listbox").children(rows);
+    let list = if offer.is_empty() { list.child(muted(k, none).py(8.0)) } else { list };
+    let content = col().w_full().px(16.0).pb(16.0).gap(12.0).child(field.build(k)).child(list);
+    Dialog::new("pick-entry", pick.label()).width(PICKER_WIDTH).fit().open(true).on_close(State::close_picker).child(content).build(k, overlays);
+    pin_to_top(overlays);
 }
 
 /// A line between parts of a list, saying what follows when `label` does.
