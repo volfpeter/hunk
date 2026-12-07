@@ -3,16 +3,18 @@
 
 use std::cell::Cell;
 use std::collections::HashSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use ignore::WalkBuilder;
 use rune::{Latest, TextEdit, Tx, Waker};
-use rune_kit::diff::{DiffMode, DiffState, LineRange, parse};
+use rune_kit::diff::{DiffMode, DiffState, LineRange, Side, parse};
 use rune_kit::{FileNode, FileTree, TreeModel};
 use serde::{Deserialize, Serialize};
 
 use crate::comments::Anchor;
+use crate::editing::{Editing, Save, Text, Unsaved};
 use crate::fuzzy;
 use crate::git::{GitError, Repo, Result};
 use crate::kept;
@@ -33,6 +35,16 @@ pub const BROWSED: &str = "browsed";
 pub const FILE_TREE: &str = "browse-tree";
 /// The overlay's scroll viewport, which [`rune_kit::diff::DiffView`] keys below its own.
 pub const BROWSED_SCROLL: &str = "browsed/scroll";
+/// The scroll viewport of the overlay's editor.
+pub const EDITED_SCROLL: &str = "edited";
+/// Lines kept above a line scrolled to in the editor.
+const LINES_ABOVE: f32 = 3.0;
+
+/// The overlay's file as read: text to edit, or a patch to show.
+enum Read {
+    Text(Text),
+    Patch(String),
+}
 
 /// A file shown in the overlay, and where it was scrolled to when the reader left it.
 struct Visit {
@@ -58,6 +70,10 @@ pub struct Browser {
     /// Where to scroll the file coming back once it lands.
     restore: Option<[f32; 2]>,
     pub diff: DiffState,
+    /// The file on screen as text, while it shows without its changes and can be edited.
+    pub editing: Option<Editing>,
+    /// Takes input meant for an editor that has just gone.
+    spare: TextEdit,
     /// Why the file shown can't be read.
     pub error: Option<String>,
     /// The patch on screen, so a reload that changes nothing leaves the view alone.
@@ -75,7 +91,8 @@ pub struct Browser {
     files: Option<Vec<String>>,
     recent: RecentFiles,
     files_load: Latest<Vec<String>>,
-    file_load: Latest<(String, Result<String>)>,
+    file_load: Latest<(String, Result<Read>)>,
+    save_load: Latest<(String, String, std::result::Result<(), Unsaved>)>,
 }
 
 impl Browser {
@@ -91,6 +108,8 @@ impl Browser {
             at: 0,
             restore: None,
             diff,
+            editing: None,
+            spare: TextEdit::default(),
             error: None,
             patch: String::new(),
             reveal: None,
@@ -102,12 +121,14 @@ impl Browser {
             recent,
             files_load: Latest::default(),
             file_load: Latest::default(),
+            save_load: Latest::default(),
         }
     }
 
     pub fn set_waker(&mut self, waker: Waker) {
         self.files_load.set_waker(waker.clone());
-        self.file_load.set_waker(waker);
+        self.file_load.set_waker(waker.clone());
+        self.save_load.set_waker(waker);
     }
 
     /// Walks the worktree at `root` again for the picker and the file tree.
@@ -160,37 +181,98 @@ impl Browser {
         self.reload(repo);
     }
 
+    /// The file drawn, which lags the visit on screen until its file lands.
+    fn drawn(&self) -> Option<&str> {
+        match &self.editing {
+            Some(editing) => Some(&editing.path),
+            None => self.diff.files().first().map(|file| file.path()),
+        }
+    }
+
     /// Notes where the visit on screen is scrolled to, once its file is the one drawn.
     fn keep_place(&mut self) {
-        let drawn = self.diff.files().first().map(|file| file.path().to_owned());
+        let drawn = self.drawn().map(str::to_owned);
         if let Some(visit) = self.visits.get_mut(self.at).filter(|visit| Some(&visit.path) == drawn.as_ref()) {
             visit.scrolled = self.scrolled.get();
         }
+    }
+
+    /// The scroll viewport of what shows the file.
+    pub fn scroll_key(&self) -> &'static str {
+        if self.editing.is_some() { EDITED_SCROLL } else { BROWSED_SCROLL }
+    }
+
+    /// Whether the file shown has edits not saved yet.
+    pub fn unsaved(&self) -> bool {
+        self.editing.as_ref().is_some_and(Editing::unsaved)
     }
 
     /// Reads the file shown again.
     pub fn reload(&mut self, repo: &Repo) {
         if let Some(path) = self.path().map(str::to_owned) {
             self.file_load.request((repo.clone(), path, self.changes), |(repo, path, changes)| {
-                let patch = whole_file(&repo, &path, changes);
-                (path, patch)
+                let read = read(&repo, &path, changes);
+                (path, read)
             });
         }
     }
 
-    /// Lands finished work; returns whether any landed, and whether the files on offer did.
-    pub fn poll(&mut self, tx: &mut Tx) -> (bool, bool) {
+    /// Writes the file being edited, unless it changed on disk meanwhile; with `overwrite`, whatever.
+    pub fn save(&mut self, repo: &Repo, overwrite: bool) {
+        let Some(editing) = &self.editing else { return };
+        let (path, save) = (editing.path.clone(), editing.save(overwrite));
+        let file = repo.root().join(&path);
+        self.save_load.request((path, file, save), |(path, file, save): (String, PathBuf, Save)| {
+            let written = save.write(&file);
+            (path, save.text, written)
+        });
+    }
+
+    /// The text being edited.
+    pub fn edited_text(&mut self) -> &mut TextEdit {
+        match &mut self.editing {
+            Some(editing) => &mut editing.text,
+            None => &mut self.spare,
+        }
+    }
+
+    /// Drops the edits not saved yet, and reads the file again.
+    pub fn discard(&mut self, repo: &Repo) {
+        if let Some(editing) = &mut self.editing {
+            editing.discard();
+        }
+        self.reload(repo);
+    }
+
+    /// Lands finished work; returns whether any landed, whether the files on offer did, and how
+    /// a save ended, if one did.
+    pub fn poll(&mut self, repo: Option<&Repo>, tx: &mut Tx) -> (bool, bool, Option<std::result::Result<(), Unsaved>>) {
         let files = self.files_load.take();
         let walked = files.is_some();
         if files.is_some() {
             self.files = files;
         }
         let file = self.file_load.take();
-        let landed = walked || file.is_some();
-        if let Some((path, patch)) = file.filter(|(path, _)| self.path() == Some(path.as_str())) {
-            self.land(&path, patch, tx);
+        let saved = self.save_load.take();
+        let landed = walked || file.is_some() || saved.is_some();
+        if let Some((path, read)) = file.filter(|(path, _)| self.path() == Some(path.as_str())) {
+            self.land(&path, read, tx);
         }
-        (landed, walked)
+        let saved = saved.map(|(path, text, written)| {
+            if written.is_ok()
+                && let Some(editing) = self.editing.as_mut().filter(|editing| editing.path == path)
+            {
+                editing.saved(text);
+            }
+            written
+        });
+        // A read started before the write would land the old text.
+        if saved.is_some()
+            && let Some(repo) = repo
+        {
+            self.reload(repo);
+        }
+        (landed, walked, saved)
     }
 
     /// Fills the file tree from the files on offer, marking those `changed` says have changes,
@@ -222,17 +304,28 @@ impl Browser {
 
     /// Puts the file `path` on screen. A newer state of the file on screen keeps the reader's
     /// place and selection; another file starts at its top, or where a visit back to it left it.
-    fn land(&mut self, path: &str, patch: Result<String>, tx: &mut Tx) {
-        let patch = match patch {
-            Ok(patch) => patch,
+    /// Unsaved edits stay whatever the file turned into.
+    fn land(&mut self, path: &str, read: Result<Read>, tx: &mut Tx) {
+        if let Some(editing) = self.editing.as_mut().filter(|editing| editing.path == path && editing.unsaved()) {
+            match read {
+                Ok(Read::Text(text)) => editing.reread(text),
+                _ => editing.disk_changed = true,
+            }
+            return;
+        }
+        let patch = match read {
+            Ok(Read::Patch(patch)) => patch,
+            Ok(Read::Text(text)) => return self.land_text(path, text, tx),
             Err(error) => {
                 self.error = Some(error.to_string());
+                self.editing = None;
                 self.patch.clear();
                 self.diff.set_files(Vec::new());
                 return;
             }
         };
         self.error = None;
+        self.editing = None;
         if patch != self.patch {
             let same_file = self.diff.files().first().is_some_and(|file| file.path() == path);
             let selection = self.diff.selection().filter(|_| same_file);
@@ -255,6 +348,43 @@ impl Browser {
             self.diff.set_selection(Some(lines));
             self.diff.scroll_to_line(0, lines.start, tx);
         }
+    }
+
+    /// Puts the file `path` on screen as text to edit, as [`Self::land`] does.
+    fn land_text(&mut self, path: &str, text: Text, tx: &mut Tx) {
+        self.error = None;
+        self.patch.clear();
+        self.diff.set_files(Vec::new());
+        match self.editing.as_mut().filter(|editing| editing.path == path) {
+            Some(editing) => editing.reread(text),
+            None => {
+                self.editing = Some(Editing::new(path.to_owned(), text));
+                self.show_in_tree(tx);
+                let [x, y] = self.restore.unwrap_or_default();
+                tx.scroll_to_instant(EDITED_SCROLL, x, y);
+            }
+        }
+        self.restore = None;
+        if let Some(line) = self.reveal.take().filter(|lines| lines.start.side == Side::New).map(|lines| lines.start.line) {
+            self.go_to_line(line, tx);
+        }
+    }
+
+    /// Puts the editor's caret at the start of line `line` and scrolls to it.
+    fn go_to_line(&mut self, line: u32, tx: &mut Tx) {
+        let Some(editing) = &mut self.editing else { return };
+        let breaks = (line as usize).saturating_sub(1);
+        let start = if breaks == 0 { 0 } else { editing.text.text.match_indices('\n').nth(breaks - 1).map_or(editing.text.text.len(), |(at, _)| at + 1) };
+        editing.text.set_caret(start);
+        self.scroll_to_byte(start, tx);
+    }
+
+    /// Scrolls the editor to the line holding byte `at`, a few lines below its top.
+    pub fn scroll_to_byte(&self, at: usize, tx: &mut Tx) {
+        let Some(editing) = &self.editing else { return };
+        let line = editing.text.text[..at.min(editing.text.text.len())].matches('\n').count() as f32;
+        let height = editor_line_height();
+        tx.scroll_to_y(EDITED_SCROLL, ((line - LINES_ABOVE) * height).max(0.0));
     }
 
     /// Fills the picker for what is typed: the files opened lately, then the `changed` ones,
@@ -291,6 +421,20 @@ pub fn files(root: &Path) -> Vec<String> {
         .collect();
     files.sort();
     files
+}
+
+/// The height of a line in the editor.
+pub fn editor_line_height() -> f32 {
+    rune_kit::Kit::neutral(false).ty.mono.line_px()
+}
+
+/// The worktree's file `path` as text to edit, unless `changes` are to show or it can't be
+/// edited; else as [`whole_file`] shows it.
+fn read(repo: &Repo, path: &str, changes: bool) -> Result<Read> {
+    if !changes && let Some(text) = fs::read(repo.root().join(path)).ok().and_then(Text::from_bytes) {
+        return Ok(Read::Text(text));
+    }
+    whole_file(repo, path, changes).map(Read::Patch)
 }
 
 /// The worktree's file `path` whole, as a patch with every line in its one hunk: with `changes`,

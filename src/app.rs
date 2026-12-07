@@ -13,8 +13,9 @@ use rune_kit::{FileNode, FileTree, TreeModel};
 use serde::{Deserialize, Serialize};
 
 use crate::action::{Action, Integration, Stashed};
-use crate::browse::{BROWSED_SCROLL, Browser, RecentFiles};
+use crate::browse::{Browser, RecentFiles};
 use crate::comments::{Anchor, Comment, Comments, Group, prompt};
+use crate::editing::{Leave, Saving};
 use crate::find::{self, Step};
 use crate::forge::Hosted;
 use crate::fuzzy;
@@ -236,6 +237,7 @@ pub const PULL_REQUEST: &str = "Ctrl+Shift+R";
 pub const FILE_PICKER: &str = "Ctrl+P";
 pub const BROWSE_FILES: &str = "Ctrl+E";
 pub const FIND: &str = "Ctrl+F";
+pub const SAVE: &str = "Ctrl+S";
 /// The key of each view of the repository, in the order of `Kind::ALL`.
 const VIEWS: [&str; 5] = ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5"];
 pub const COMMENTS: &str = "Ctrl+0";
@@ -314,7 +316,7 @@ impl Shell {
 /// The window's state. All of it is about the repository on screen, but for `shell`.
 pub struct State {
     /// `None` leaves the rest empty.
-    repo: Option<Repo>,
+    pub repo: Option<Repo>,
     /// A folder opened outside any repository, which can be made one.
     pub not_repository: Option<PathBuf>,
     /// The review on screen, or to go back to from the comments page.
@@ -412,6 +414,8 @@ pub struct State {
     review_load: Latest<Sent>,
     watch: Option<RepoWatch>,
     pub browser: Browser,
+    /// Where saving the file edited in the overlay stands, while it is under way or asked about.
+    pub saving: Option<Saving>,
     pub shell: Shell,
 }
 
@@ -494,6 +498,7 @@ impl State {
             review_load: Latest::default(),
             watch: None,
             browser: Browser::new(recent_files, file_tree, file_changes),
+            saving: None,
             shell,
         };
         state.rebuild_sheet();
@@ -539,9 +544,12 @@ impl State {
         let pull_diff = self.pull_diff_load.take();
         let sent = self.review_load.take();
         let (repo_changed, watch_failure) = self.watch.as_ref().map_or((false, None), RepoWatch::take);
-        let (browsed, walked) = self.browser.poll(tx);
+        let (browsed, walked, saved) = self.browser.poll(self.repo.as_ref(), tx);
         if walked {
             self.rank_files();
+        }
+        if let Some(written) = saved {
+            self.saved(written, tx);
         }
         let landed = opened_landed || offer.is_some() || overview.is_some() || patch.is_some() || comments || action.is_some() || pull_requests.is_some() || head_parent.is_some() || pull_diff.is_some() || sent.is_some() || watch_failure.is_some() || browsed;
         self.pull_requests.extend(pull_requests.into_iter().flatten());
@@ -589,6 +597,13 @@ impl State {
 
     pub fn on_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if self.confirm_by_key(event) {
+            return true;
+        }
+        if self.asking_about_edits() {
+            return false;
+        }
+        if event.is_command('s') && !event.mods.shift && self.browser.open && self.browser.picker.is_none() && self.browser.editing.is_some() {
+            self.save_file();
             return true;
         }
         if let Some(shortcut) = command_shortcut(event) {
@@ -1003,6 +1018,8 @@ impl State {
             self.confirm_delete_group();
         } else if self.confirming.is_some() {
             self.confirm_action();
+        } else if matches!(self.saving, Some(Saving::Asking(_))) {
+            self.save_and_leave();
         } else {
             return false;
         }
@@ -1734,6 +1751,9 @@ impl State {
     }
 
     pub fn close_browser(&mut self) {
+        if self.ask_before(Leave::Close) {
+            return;
+        }
         self.browser.open = false;
         self.browser.picker = None;
     }
@@ -1772,6 +1792,9 @@ impl State {
 
     /// Shows the file visited after the one in the overlay, or before it.
     pub fn browse_visit(&mut self, forward: bool) {
+        if self.browser.can_go(forward) && self.ask_before(Leave::Visit(forward)) {
+            return;
+        }
         if let Some(repo) = &self.repo {
             self.browser.go(repo, forward);
         }
@@ -1779,6 +1802,9 @@ impl State {
 
     /// Shows the worktree's file `path` in the overlay, at `reveal` once it lands.
     pub fn browse(&mut self, path: String, reveal: Option<LineRange>, tx: &mut Tx) {
+        if self.browser.path() != Some(path.as_str()) && self.ask_before(Leave::Show(path.clone(), reveal)) {
+            return;
+        }
         let Some(repo) = &self.repo else { return };
         self.browser.show(repo, path, reveal);
         self.show_browser(tx);
@@ -1792,7 +1818,7 @@ impl State {
         self.palette = None;
         self.browser.open = true;
         let [x, y] = self.browser.scrolled.get();
-        tx.scroll_to_instant(BROWSED_SCROLL, x, y);
+        tx.scroll_to_instant(self.browser.scroll_key(), x, y);
         if let Some(repo) = &self.repo {
             self.browser.reload(repo);
         }
@@ -1831,6 +1857,9 @@ impl State {
     /// Shows the overlay's file with its changes or as only its text, keeping the choice in the
     /// settings.
     pub fn set_file_changes(&mut self, shown: bool) {
+        if shown && self.ask_before(Leave::Changes) {
+            return;
+        }
         self.browser.changes = shown;
         // The old side's numbers are HEAD's with changes and the worktree's without.
         if self.browser.diff.selection().is_some_and(|lines| lines.start.side == Side::Old || lines.end.side == Side::Old) {
@@ -1886,6 +1915,14 @@ impl State {
     /// Selects the line of the diff on screen that `step` finds, and scrolls to it.
     pub fn find(&mut self, step: Step, tx: &mut Tx) {
         let query = self.find_text.text.clone();
+        if let Some(editing) = self.browser.editing.as_mut().filter(|_| self.browser.open) {
+            let found = find::find_in_text(&editing.text.text, &query);
+            let (start, end) = editing.text.range();
+            let Some(range) = find::go_in_text(&found, start..end, step).cloned() else { return };
+            editing.text.set_selection(range.start, range.end);
+            self.browser.scroll_to_byte(range.start, tx);
+            return;
+        }
         let diff = self.active_diff_mut();
         let found = find::find(diff.files(), &query);
         let Some(lines) = find::go(&found, diff.files(), diff.selection(), diff.visible_file(), step).map(|found| found.lines) else { return };
@@ -2118,7 +2155,7 @@ impl State {
     }
 
     fn dialog_open(&self) -> bool {
-        let pickers = self.switcher.is_some() || self.picking.is_some() || self.merger.is_some() || self.shell.opener.is_some() || self.browser.open || self.browser.picker.is_some();
+        let pickers = self.asking_about_edits() || self.switcher.is_some() || self.picking.is_some() || self.merger.is_some() || self.shell.opener.is_some() || self.browser.open || self.browser.picker.is_some();
         let dialogs = self.deleting.is_some() || self.deleting_group.is_some() || self.confirming.is_some() || self.committing || self.stashing.is_some() || self.managing_remotes || self.action_failure.is_some() || self.showing_keys || self.row_menu.is_some() || self.pull_review.is_some();
         pickers || dialogs
     }
@@ -2170,6 +2207,9 @@ impl State {
         let fields = [&mut self.draft_text, &mut self.edit_text, &mut self.commit_text, &mut self.stash_text, &mut self.branch_text, &mut self.remote_name_text, &mut self.remote_url_text, &mut self.merge_text, &mut self.palette_text, &mut self.find_text, &mut self.shell.open_text, &mut self.browser.picker_text];
         for text in fields {
             text.focused = false;
+        }
+        if let Some(editing) = &mut self.browser.editing {
+            editing.text.focused = false;
         }
         field(self).focused = true;
     }

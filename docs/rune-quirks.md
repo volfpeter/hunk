@@ -26,11 +26,19 @@ Check with a long string without spaces, in a narrow window.
 - `text_input` has no read-only mode. Putting the text back in `on_input_change` keeps it read-only, with the caret and selection still working.
 - A field lays out all of its text on the UI thread whenever it changes, and highlight spans double that. Fine for a message, a hitch for a whole source file: long text goes in virtual rows.
 
+## Code editor
+
+- `CodeEditor` lays out and highlights its whole text on every change. In a release build, typing costs about 6 ms a frame at 43 KB, 20 ms at 108 KB and 35 ms at 217 KB (p95).
+- Without a height it has no viewport of its own: wrap it in a scroll viewport, keyed, to scroll it and read the offset.
+- It draws its selection only while focused, so a match selected from the find field doesn't show. Paint it with a `Span::bg`.
+- Setting the caret or selection in code scrolls nothing while the editor isn't focused. Scroll its viewport by lines yourself: its lines are the mono font's line height apart.
+
 ## Dialogs
 
 - A dialog opens focused on its close button, so Enter dismisses it. A focused button takes plain Enter only: Ctrl+Enter goes on to the window's `on_key`.
 - Short dialogs need `.fit()`, or they stay at the standard height.
 - A fitted dialog taller than the window runs off both ends, title and close button included. Keep it short, or scroll its body. A view doesn't know the window's height, so a list that can grow takes a fixed `max_h` and scrolls.
+- `Dialog::on_close` gets no `Tx`.
 - `Dialog` always centres its panel. To place it elsewhere, re-align the layer it pushes last, as the palette does. That layer is a column, so its vertical axis is `justify_*`; `items_*` moves the panel sideways.
 - `Dialog` is either 368 points tall or as tall as its content. A panel filling the window is a layer of our own, with `El::modal` as `Dialog` uses.
 - A text field in a layer above a modal one takes focus and shows it, but gets no typing. A field floating over a modal panel goes inside the panel.
@@ -79,6 +87,7 @@ Check with a long string without spaces, in a narrow window.
 - `scroll` needs an `x` and `y` over the view, and a negative `dy` scrolls down.
 - The script's clock runs about twice as fast as real time, which matters when changing files from outside during a run.
 - `type` enters its text over several frames. A key sent soon after lands mid-text, so leave a gap before Enter.
+- A release build has no headless flags. To measure in release, build with `--features rune/tooling` into a scratch `--target-dir`.
 
 ## Upgrading
 

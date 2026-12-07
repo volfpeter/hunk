@@ -463,9 +463,40 @@ Tasks:
 
 - [x] Send ticked comments, and a summary, as one review of the current branch's pull request, with a verdict
 
+### Step 10: Edit in the file overlay
+
+Small edits while reading: a typo, a rename the agent missed, a line to delete. Not an IDE: no LSP, no tabs, one file at a time.
+
+Decided with Peter:
+
+- **The file as it is now becomes an editor**, Rune's `CodeEditor`. The overlay's changes view stays the read-only diff, so the toggle now switches between reading the changes and editing the file. Comments in the overlay, when they come, belong to the changes view: the editor has no annotations.
+- **Leaving unsaved edits asks first**: switching to the changes, opening another file (picker, tree, back and forward) or closing the overlay (Escape, ×). The dialog offers Cancel (Escape), Discard (a click only) and Save (Ctrl+Enter). Closing the window or the app loses them, Peter's call.
+- **Ctrl+S saves.** A file with unsaved edits says so in the overlay.
+- **An agent's edit reloads a file with no unsaved edits**, keeping the caret and the place, as the overlay does today. With unsaved edits, the overlay marks the file changed on disk as soon as the watcher sees it, and Save then asks: Overwrite, or Reload, which drops the edits. Our own save isn't an agent's edit: what's on disk is compared with what was last loaded or saved, not taken from the watcher's event.
+- **Find works in the editor** as it does in the diff, with the same card and keys, but a match selects its text, not its line.
+- **Opening at selected lines** puts the caret on the first one and scrolls to it. Back and forward keep the editor's scroll as a place.
+- **Some files stay read-only**, shown as today: binary files, text that isn't UTF-8, and files too big to edit smoothly. `CodeEditor` lays out its whole text on the UI thread on every change (`docs/rune-quirks.md`), so the limit comes from measuring. Line endings and the final newline stay as the file had them.
+- **Bare keys wait while the editor has focus**, so `j` and `k` type.
+- **Saving runs on a worker**, as all file IO does.
+
+Built: `src/editing.rs` holds the text being edited, the file as last read or written, and the leave and save flow as one `Saving` state. Without changes the overlay reads the file's bytes on a worker and edits them when they are UTF-8, unmixed in line endings and at most 128 KiB; else it shows today's read-only diff. The limit is measured: typing in a release build costs a p95 frame of 6 ms at 43 KB, 20 ms at 108 KB, 35 ms at 217 KB, and highlighting stops at 128 KiB anyway. A `\r\n` file is edited with `\n` and written back with `\r\n`. A read always compares with the text and the file last read or written, so the watcher's reload after our own save changes nothing, and a save asks for a fresh read so one started before the write can't land the old text. The save refuses when the file no longer holds what was last read; Overwrite writes regardless. The Changed on disk dialog has no Ctrl+Enter, as both of its choices lose something. Ctrl+S does nothing with nothing unsaved. Find paints the match itself, as the editor draws its selection only while focused. The editor keeps its own scroll for back and forward and reopening. Closing the window drops unsaved edits, Peter's call. Not handled: switching between the editor and the changes starts the other at the top, as nothing public says which diff row is on top.
+
+Tasks:
+
+- [x] The file as it is now shows in `CodeEditor`, editable; changes view and read-only files as today
+- [x] Save with Ctrl+S, on a worker, keeping line endings and the final newline; mark unsaved edits
+- [x] Ask Cancel, Discard or Save before leaving unsaved edits
+- [x] Reload a file with no unsaved edits when it changes on disk; with them, mark it, and ask Overwrite or Reload on save
+- [x] Find in the editor, selecting the match
+- [x] Open at the selected lines, and keep the editor's scroll for back and forward
+
 ### Later
 
-Order open, plan each when it comes up: reviewing pull requests on GitHub and Forgejo/Gitea, worktrees (below), the file overlay's follow-ups (below), commit graph, hunk and line staging.
+Order open, plan each when it comes up: reviewing pull requests on GitHub and Forgejo/Gitea, worktrees (below), the file overlay's follow-ups (below), commit graph, hunk staging (below).
+
+### Later: Hunk staging
+
+Stage or unstage a whole hunk, never single lines, from a right-click menu on the diff's lines or an icon beside the "+" in the gutter. Rune has neither: `DiffView` gives no line under a right-click and no gutter control but the comment's. A hunk-header button doesn't fit, as a hunk starting at line 1 has no header row. Waits on a Rune issue. The git side is plain: a one-hunk patch to `git apply --cached` (`-R` to unstage), on stdin, which the git module doesn't take yet. Unstaging needs a diff showing what is staged, which no review has.
 
 ### Later: File overlay
 
@@ -473,7 +504,6 @@ Each builds on step 6.
 
 - **Search the working tree**, with results as file:line rows that open in the overlay. ripgrep's `grep` crate searches what the overlay offers, `.ignore` overrides included, which `git grep` wouldn't.
 - **Comments in the overlay**, only where the code still matches: the overlay shows what Changes shows of a file, so a comment there could belong to Changes, and step 2's re-anchoring finds a comment's code again. `DiffView` holds annotations, so the cards come as in the review.
-- **Small edits**: binding the editor, saving, and a choice when an agent changes a file that has unsaved edits.
 - **LSP** for go to definition and find references (diffle's `lsp/` is the reference, about 3,700 lines on tokio). Correct only on the working tree, which is all the overlay shows. A provider that turns a word into file:line rows would let a grep-based guess come first, with LSP behind the same rows later.
 
 ### Later: Worktrees

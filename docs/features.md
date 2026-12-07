@@ -78,6 +78,14 @@ Everything the app does, to try at your own pace. A tick means Peter tried it an
 - [ ] Ctrl+E in the overlay, or the panel icon in its header, shows or hides the tree; the choice holds across restarts
 - [ ] The ± icon in the overlay's header, or File: Show / Hide changes in files in the palette, shows or hides the file's changes; the palette opens the overlay; the choice holds across restarts
 - [ ] Ctrl+F in the overlay, or the magnifier in its header, finds in the whole file; the field floats over its toolbar, and Escape closes it, not the overlay
+- [ ] Without its changes, the file is an editor: type in it, with syntax highlighting, line numbers and indenting
+- [ ] Ctrl+S, or Save in the file's header, saves it; the header says Unsaved until then
+- [ ] Leaving unsaved edits asks first: showing the changes, opening another file (picker, tree, back and forward) or closing the overlay. Cancel (Escape) stays, Discard drops them, Save (Ctrl+Enter) saves and goes on
+- [ ] An agent's edit to the file shows straight away when nothing is unsaved, keeping the caret; with unsaved edits the header says Changed on disk, and saving asks: Reload, losing your edits, or Overwrite
+- [ ] Ctrl+F finds in the editor too, the match marked
+- [ ] Opening the diff's file at selected lines puts the caret on the first one
+- [ ] Binary files, files that aren't UTF-8 or mix line endings, and files over 128 KiB show read-only, as before
+- [ ] Saving keeps the file's line endings and final newline
 
 ## Comments
 

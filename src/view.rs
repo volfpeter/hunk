@@ -1,14 +1,15 @@
 //! The window: a bar to pick what to review, the lists behind that choice, and the diff.
 
-use rune::{Chrome, ChromeInsets, Color, Cx, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Chrome, ChromeInsets, Color, Cx, El, Icon, ScrollSpec, Span, TextEdit, TextStyle, Tx, col, el, icon, row, text};
 use rune::{Key, KeyEvent, Mods};
 use rune_kit::diff::{Annotation, DiffMode, DiffView, FoldRow};
-use rune_kit::{Badge, Button, ButtonVariant, Checkbox, ControlSize, Dialog, FileNode, IconButton, IconButtonVariant, Kit, Menu, MenuItem, RadioGroup, RadioItem, SegmentedControl, Spinner, TextArea, TextInput, Toast, ToastRegion, Tree, TreeItem, TreeModel, TreeStyle, root};
+use rune_kit::{Badge, Button, CodeEditor, ButtonVariant, Checkbox, ControlSize, Dialog, FileNode, IconButton, IconButtonVariant, Kit, Menu, MenuItem, RadioGroup, RadioItem, SegmentedControl, Spinner, TextArea, TextInput, Toast, ToastRegion, Tree, TreeItem, TreeModel, TreeStyle, root};
 
 use crate::action::{Action, Integration, Stashed};
-use crate::browse::{BROWSED, BROWSED_SCROLL};
-use crate::app::{APPLICATION, BROWSE_FILES, COMMENTS, COMMIT, COPY, Command, DELETE, DRAFT_NOTE, FETCH, FILE_PICKER, FIND, KEYS, Kind, MERGE, OPEN, PALETTE, Pick, SWITCH_BRANCH, PULL, PULL_REQUEST, PUSH, PullRequestOffer, State, Target, copy_label, key_label};
+use crate::browse::{BROWSED, BROWSED_SCROLL, EDITED_SCROLL};
+use crate::app::{APPLICATION, BROWSE_FILES, COMMENTS, COMMIT, COPY, Command, DELETE, DRAFT_NOTE, FETCH, FILE_PICKER, FIND, KEYS, Kind, MERGE, OPEN, PALETTE, Pick, SAVE, SWITCH_BRANCH, PULL, PULL_REQUEST, PUSH, PullRequestOffer, State, Target, copy_label, key_label};
 use crate::comments::{Comment, Group};
+use crate::editing::{Editing, Saving};
 use crate::find::{self, Step};
 use crate::gh::{PullRequest, Status, Verdict};
 use crate::menu::{Row, RowAction};
@@ -237,6 +238,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     remotes_dialog(s, &k, &mut overlays);
     // Under the confirm for aborting.
     merge_dialog(s, &k, &mut overlays);
+    edits_dialog(s, &k, &mut overlays);
     delete_dialog(s, &k, &mut overlays);
     delete_group_dialog(s, &k, &mut overlays);
     action_dialog(s, &k, &mut overlays);
@@ -1005,6 +1007,45 @@ fn action_dialog(s: &State, k: &Kit, overlays: &mut Vec<El>) {
     confirm_dialog(k, overlays, dialog, body, action.label(), State::confirm_action, State::cancel_action);
 }
 
+/// Asks what to do with the file overlay's unsaved edits: before leaving them, or before saving
+/// over the file that changed on disk.
+fn edits_dialog(s: &State, k: &Kit, overlays: &mut Vec<El>) {
+    let path = s.browser.editing.as_ref().map(|editing| editing.path.clone()).unwrap_or_default();
+    let ghost = |label: &str| Button::new(label).variant(ButtonVariant::Ghost);
+    let (title, consequence, buttons, hint) = match &s.saving {
+        Some(Saving::Asking(_)) => (
+            "Save changes?",
+            "Your edits to this file aren't saved.",
+            [("discard", ghost("Discard").on_press_tx(State::discard_and_leave)), ("save", Button::new("Save").on_press(State::save_and_leave))],
+            Some(format!("{} saves", key_label(COMMIT))),
+        ),
+        Some(Saving::Changed(_)) => (
+            "File changed on disk",
+            "Something else changed it since you opened it. Reload it and lose your edits, or overwrite it with them.",
+            [("reload", ghost("Reload").on_press_tx(State::reload_file)), ("overwrite", Button::new("Overwrite").variant(ButtonVariant::Danger).on_press(State::overwrite_file))],
+            None,
+        ),
+        _ => return,
+    };
+    let body = col()
+        .w_full()
+        .px(16.0)
+        .gap(8.0)
+        .child(text(path).font(k.ty.ui).color(k.c.text_base).wrap_anywhere())
+        .child(text(consequence).font(k.ty.ui).color(k.c.text_muted).wrap_anywhere());
+    let hint = hint.map(|hint| one_line(hint).font(k.ty.text_small).color(k.c.text_faint));
+    let actions = row()
+        .w_full()
+        .padding(16.0)
+        .gap(8.0)
+        .items_center()
+        .children(hint)
+        .child(row().grow(1.0))
+        .child(ghost("Cancel").on_press(State::stay).build(k).key("cancel"))
+        .children(buttons.map(|(key, button)| button.build(k).key(key)));
+    Dialog::new("edits", title).width(CONFIRM_WIDTH).fit().open(true).on_close(State::stay).child(body).child(actions).build(k, overlays);
+}
+
 /// `dialog`, holding `body`, with the buttons to go ahead or back out.
 fn confirm_dialog(k: &Kit, overlays: &mut Vec<El>, dialog: Dialog, body: El, label: &str, confirm: fn(&mut State), cancel: fn(&mut State)) {
     let buttons = row()
@@ -1596,6 +1637,7 @@ fn browse_overlay(s: &State, k: &Kit, insets: ChromeInsets, overlays: &mut Vec<E
             let how = if browser.tree_open { "Pick a file to open it" } else { "Open a file to see it whole" };
             browse_message(k, how.to_owned())
         }
+        None if let Some(editing) = &browser.editing => file_editor(s, k, editing),
         None if browser.diff.files().is_empty() => col().w_full().grow(1.0),
         None => {
             remember_scroll(s);
@@ -1618,6 +1660,34 @@ fn browse_overlay(s: &State, k: &Kit, insets: ChromeInsets, overlays: &mut Vec<E
         .children(find_card(s, k))
         .modal(true, State::close_browser);
     overlays.push(el().key("browse-layer").absolute(0.0, 0.0).w_full().h_full().padding(BROWSE_MARGIN).pt(browse_top(insets)).child(panel));
+}
+
+/// The overlay's file as text to edit, under a header saying whether it is saved.
+fn file_editor(s: &State, k: &Kit, editing: &Editing) -> El {
+    remember_edited_scroll(s);
+    let status = match (editing.disk_changed, editing.unsaved()) {
+        (true, _) => Some(("Changed on disk", k.c.warning.fg)),
+        (false, true) => Some(("Unsaved", k.c.text_muted)),
+        (false, false) => None,
+    };
+    let status = status.map(|(label, ink)| one_line(label.to_owned()).font(k.ty.ui).color(ink));
+    let save = Button::new("Save").variant(ButtonVariant::GhostMuted).control_size(ControlSize::Small).shortcut(key_label(SAVE)).disabled(!editing.unsaved()).on_press(State::save_file);
+    let header = status_line()
+        .child(one_line(editing.path.clone()).truncate_head().font(k.ty.ui).color(k.c.text_base))
+        .children(status)
+        .child(row().grow(1.0))
+        .child(save.build(k));
+    let editor = CodeEditor::new(&editing.text)
+        .language_opt(rune_kit::syntax::lang_for_path(&editing.path).map(str::to_owned))
+        .label(editing.path.clone())
+        .plain()
+        .reveal_caret_on_focus(true)
+        .on_edit(|s: &mut State| s.browser.edited_text());
+    // The match found, which the editor doesn't draw selected while the find field has focus.
+    let (start, end) = editing.text.range();
+    let editor = if s.finding && start < end { editor.spans(vec![Span::new(start, end).bg(k.selection(), 0.0)]) } else { editor };
+    let viewport = col().key(EDITED_SCROLL).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(col().key("text").w_full().child(editor.build(k)));
+    col().w_full().grow(1.0).min_h(0.0).child(sheet_header(k, "edited-header", header)).child(viewport)
 }
 
 /// Where the file overlay starts, below the window's buttons.
@@ -1694,16 +1764,26 @@ fn find_card(s: &State, k: &Kit) -> Option<El> {
     if !s.finding {
         return None;
     }
-    let diff = s.active_diff();
-    let found = find::find(diff.files(), &s.find_text.text);
-    let count = match (find::current(&found, diff.files(), diff.selection()), found.len()) {
+    let overlay = s.browser.open;
+    let (current, total, unit) = match s.browser.editing.as_ref().filter(|_| overlay) {
+        Some(editing) => {
+            let found = find::find_in_text(&editing.text.text, &s.find_text.text);
+            let (start, end) = editing.text.range();
+            (find::current_in_text(&found, start..end), found.len(), ("match", "matches"))
+        }
+        None => {
+            let diff = s.active_diff();
+            let found = find::find(diff.files(), &s.find_text.text);
+            (find::current(&found, diff.files(), diff.selection()), found.len(), ("line", "lines"))
+        }
+    };
+    let count = match (current, total) {
         _ if s.find_text.text.is_empty() => String::new(),
         (_, 0) => "No matches".to_owned(),
         (Some(at), n) => format!("{} of {n}", at + 1),
-        (None, 1) => "1 line".to_owned(),
-        (None, n) => format!("{n} lines"),
+        (None, 1) => format!("1 {}", unit.0),
+        (None, n) => format!("{n} {}", unit.1),
     };
-    let overlay = s.browser.open;
     let field = TextInput::new(&s.find_text)
         .width(Some(FIND_WIDTH))
         .leading_icon(&rune_kit::glyphs::SEARCH)
@@ -1723,7 +1803,7 @@ fn find_card(s: &State, k: &Kit) -> Option<El> {
             }
             _ => edit_by_word(&mut s.find_text, event),
         });
-    let none = found.is_empty();
+    let none = total == 0;
     let step = |glyph: &'static Icon, help: &str, step: Step| action_icon(glyph, help.to_owned(), none).on_press_tx(move |s: &mut State, tx: &mut Tx| s.find(step, tx)).build(k);
     let close = action_icon(&rune_kit::glyphs::CLOSE, "Close (Escape)".to_owned(), false).on_press(State::close_find).build(k);
     let mut card = row()
@@ -1746,6 +1826,13 @@ fn find_card(s: &State, k: &Kit) -> Option<El> {
     }
     let height = if overlay { BROWSE_BAR_HEIGHT } else { BAR_HEIGHT };
     Some(row().key("find-layer").absolute(0.0, 0.0).w_full().h(height).justify_center().items_center().child(card))
+}
+
+/// Keeps where the file overlay's editor is scrolled to, which its viewport forgets on closing.
+fn remember_edited_scroll(s: &State) {
+    if let (Some(viewport), Some(text)) = (rune::memo::window_layout(EDITED_SCROLL), rune::memo::window_layout(&format!("{EDITED_SCROLL}/text"))) {
+        s.browser.scrolled.set([viewport[0] - text[0], viewport[1] - text[1]]);
+    }
 }
 
 /// Keeps where the file overlay's diff is scrolled to, which its viewport forgets on closing.

@@ -64,6 +64,16 @@ The **±** icon at the top of the overlay, or **File: Show changes in files** in
 
 **Alt+←** and **Alt+→**, or the arrows at the top of the overlay, go back and forward through the files you opened, each where you left it.
 
+### Edit a file
+
+With its changes hidden, the file in the overlay is an editor: click in it and type. **Ctrl+S**, or **Save** in the file's header, saves it, and the header says **Unsaved** until you do. Line endings and the last newline stay as the file had them.
+
+Showing the changes, opening another file or closing the overlay with unsaved edits asks first: **Cancel** (Escape) stays, **Discard** drops your edits, and **Save** (Ctrl+Enter) saves them and goes on. Closing the window doesn't ask: unsaved edits are lost.
+
+When an agent changes the file, the editor follows if you have nothing unsaved. Otherwise the header says **Changed on disk**, your edits stay, and saving asks: **Reload** takes the file as it is now and drops your edits, **Overwrite** writes yours over it.
+
+Binary files, files that aren't UTF-8 or mix line endings, and files over 128 KiB can't be edited, and show as before.
+
 Files Git ignores aren't offered. To bring some back, like `.env` or generated code, un-ignore them in a `.ignore` file, as ripgrep reads it: a line `!.env`.
 
 ## Comment on code

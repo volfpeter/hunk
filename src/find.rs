@@ -1,4 +1,6 @@
-//! Finding text in the lines of a diff's hunks.
+//! Finding text in the lines of a diff's hunks, or in a text.
+
+use std::ops::Range;
 
 use rune_kit::diff::{FileDiff, Line, LineKind, LineRange, LineRef, Side};
 use rune_kit::search::Fold;
@@ -61,6 +63,29 @@ pub fn current(found: &[Found], files: &[FileDiff], selection: Option<LineRange>
     found.iter().position(|f| f.place == place)
 }
 
+/// The byte ranges of `text` holding `query`, matched as [`find`] matches.
+pub fn find_in_text(text: &str, query: &str) -> Vec<Range<usize>> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    Fold::default().find(text, query)
+}
+
+/// The match `step` goes to from where `selected` starts, wrapping round, as [`go`] goes.
+pub fn go_in_text(found: &[Range<usize>], selected: Range<usize>, step: Step) -> Option<&Range<usize>> {
+    let on_match = found.contains(&selected);
+    let after = |range: &&Range<usize>| if step == Step::Next && on_match { range.start > selected.start } else { range.start >= selected.start };
+    match step {
+        Step::Previous => found.iter().rev().find(|range| range.start < selected.start).or(found.last()),
+        _ => found.iter().find(after).or(found.first()),
+    }
+}
+
+/// The index among `found` of the match `selected` is.
+pub fn current_in_text(found: &[Range<usize>], selected: Range<usize>) -> Option<usize> {
+    found.iter().position(|range| *range == selected)
+}
+
 /// Every line of `files`' hunks, in the diff's order.
 fn lines(files: &[FileDiff]) -> impl Iterator<Item = (Place, &Line)> {
     files.iter().enumerate().flat_map(|(index, file)| file_lines(index, file))
@@ -117,5 +142,17 @@ mod tests {
         assert_eq!(go(None, 1, Step::Next), Some(on(1, Side::New, 1)));
         assert_eq!(go(None, 1, Step::Previous), Some(on(0, Side::New, 1)));
         assert_eq!(current(&found, &files, Some(on(1, Side::New, 1))), Some(2));
+    }
+
+    #[test]
+    fn goes_through_a_text_from_the_caret_or_the_match_selected() {
+        let found = find_in_text("a needle, a Needle", "needle");
+        assert_eq!(found, [2..8, 12..18]);
+        assert_eq!(go_in_text(&found, 2..2, Step::Next), Some(&(2..8)));
+        assert_eq!(go_in_text(&found, 2..8, Step::Next), Some(&(12..18)));
+        assert_eq!(go_in_text(&found, 2..8, Step::Here), Some(&(2..8)));
+        assert_eq!(go_in_text(&found, 12..18, Step::Next), Some(&(2..8)));
+        assert_eq!(go_in_text(&found, 2..8, Step::Previous), Some(&(12..18)));
+        assert_eq!(current_in_text(&found, 12..18), Some(1));
     }
 }
